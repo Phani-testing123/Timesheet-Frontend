@@ -9,11 +9,10 @@ const PDFJS_URL = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build'
 // -------- browser storage keys --------
 const PROFILE_KEY = 'ts_profile_v1';
 const WEEKS_KEY = 'ts_weeks_v1'; // { "<monday>": { week_begin, week_end, days, exported } }
-const HOLIDAYS_KEY = 'ts_holidays_v1'; // { "YYYY-MM-DD": "Holiday name" }
 const SHARED_KEY = 'ts_shared_holidays_v1'; // last list read from the company PDF: { tag, holidays }
 
 // Company holiday list for ALL users: the file public/holidays.pdf in this project.
-// Replace that file and push to update everyone. While it does not exist, each user keeps their own list.
+// Replace that file and push to update everyone. Users cannot change the list.
 const SHARED_PDF_URL = '/holidays.pdf';
 
 // -------- day types: change default hours here --------
@@ -316,10 +315,10 @@ const CSS = `
   body { margin: 0; background: #f3f5f8; }
   .ts { --ink: #17212e; --muted: #566372; --line: #dfe4ea; --line-strong: #b9c2cc; --accent: #0b5cad; --accent-dark: #084886; --soft: #f7f9fb;
     min-height: 100vh; background: #f3f5f8; color: var(--ink); font: 14px/1.45 Inter, 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif; }
-  .ts *, .ts-dialog * { box-sizing: border-box; }
+  .ts * { box-sizing: border-box; }
   .ts fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
-  .ts h1, .ts h2, .ts p, .ts-dialog h2, .ts-dialog p { margin: 0; }
-  .ts button, .ts input, .ts-dialog button, .ts-dialog input { font: inherit; color: inherit; }
+  .ts h1, .ts h2, .ts p { margin: 0; }
+  .ts button, .ts input { font: inherit; color: inherit; }
   .ts-wrap { max-width: 1160px; margin: 0 auto; padding: 0 24px; }
 
   .ts-top { position: sticky; top: 0; z-index: 5; background: #fff; border-bottom: 1px solid var(--line); }
@@ -334,13 +333,13 @@ const CSS = `
   .ts-btn.primary:hover { background: var(--accent-dark); border-color: var(--accent-dark); }
   .ts-btn.icon { width: 38px; padding: 0; }
   .ts-btn:disabled, fieldset:disabled .ts-btn { opacity: 0.6; cursor: not-allowed; }
-  .ts :focus-visible, .ts-dialog :focus-visible { outline: 2px solid var(--accent, #0b5cad); outline-offset: 2px; }
+  .ts :focus-visible { outline: 2px solid var(--accent, #0b5cad); outline-offset: 2px; }
 
   .ts-main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; padding-top: 24px; padding-bottom: 56px; }
   .ts-card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 22px 24px; min-width: 0; }
   .ts-card.wide { grid-column: 1 / -1; }
   .ts-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
-  .ts-card h2, .ts-dialog h2 { font-size: 16px; font-weight: 700; }
+  .ts-card h2 { font-size: 16px; font-weight: 700; }
 
   .ts-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
   .ts-fields.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -378,15 +377,11 @@ const CSS = `
   .ts-total strong { font-size: 20px; font-variant-numeric: tabular-nums; }
 
   .ts-side { display: flex; flex-direction: column; }
-  .ts-side form { display: grid; gap: 10px; }
-  .ts-side form { margin-bottom: 20px; }
   .ts-list-head { display: flex; align-items: center; justify-content: space-between; min-height: 34px; padding-bottom: 6px; }
   .ts-list { list-style: none; margin: 0; padding: 0; flex: 1 1 0; min-height: 180px; overflow-y: auto; }
   .ts-list li { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px; padding: 9px 0; border-top: 1px solid var(--line); }
   .ts-list strong { display: block; font-weight: 600; overflow-wrap: anywhere; }
   .ts-list span { font-size: 13px; color: var(--muted); }
-  .ts-x { width: 32px; height: 32px; border: 0; border-radius: 6px; background: transparent; color: var(--muted) !important; font-size: 18px !important; line-height: 1; cursor: pointer; }
-  .ts-x:hover { background: #fdecea; color: #b42318 !important; }
   .ts-empty { padding-top: 14px; border-top: 1px solid var(--line); color: var(--muted); }
 
   .ts-month { display: flex; align-items: center; gap: 8px; }
@@ -420,20 +415,6 @@ const CSS = `
   .ts-toast button { border: 0; background: transparent; color: #fff; width: 26px; height: 26px; border-radius: 5px; font-size: 18px; line-height: 1; cursor: pointer; }
   .ts-toast button:hover { background: rgb(255 255 255 / 0.18); }
 
-  .ts-dialog { width: min(640px, calc(100vw - 24px)); max-height: min(720px, calc(100vh - 32px)); padding: 0; border: 0; border-radius: 12px; color: #17212e;
-    font: 14px/1.45 Inter, 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif; box-shadow: 0 24px 64px rgb(23 33 46 / 0.35);
-    --ink: #17212e; --muted: #566372; --line: #dfe4ea; --line-strong: #b9c2cc; --accent: #0b5cad; --accent-dark: #084886; --soft: #f7f9fb; }
-  .ts-dialog[open] { display: flex; flex-direction: column; }
-  .ts-dialog::backdrop { background: rgb(23 33 46 / 0.5); }
-  .ts-dialog header { padding: 20px 24px 14px; }
-  .ts-dialog header p { color: var(--muted); margin-top: 4px; }
-  .ts-dialog-rows { overflow-y: auto; padding: 0 24px; }
-  .ts-pdf-row { display: grid; grid-template-columns: 20px 150px 34px minmax(0, 1fr); align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
-  .ts-pdf-row input[type='checkbox'] { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
-  .ts-pdf-row > span { color: var(--muted); font-size: 13px; }
-  .ts-dialog footer { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 16px 24px; border-top: 1px solid var(--line); }
-  .ts-dialog footer .ts-error { margin: 0 auto 0 0 !important; }
-
   @media (max-width: 960px) {
     .ts-main { grid-template-columns: minmax(0, 1fr); }
     .ts-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -461,12 +442,8 @@ const CSS = `
     .ts-stats > div:nth-child(3) { border-left: 0; }
     .ts-table { min-width: 560px; }
     .ts-toast { top: 64px; right: 12px; left: 12px; max-width: none; }
-    .ts-dialog header, .ts-dialog footer { padding-left: 16px; padding-right: 16px; }
-    .ts-dialog-rows { padding: 0 16px; }
-    .ts-pdf-row { grid-template-columns: 20px minmax(0, 1fr) 34px; }
-    .ts-pdf-row input[type='text'] { grid-column: 2 / -1; }
   }
-  @media (prefers-reduced-motion: reduce) { .ts *, .ts-dialog * { transition: none !important; } }
+  @media (prefers-reduced-motion: reduce) { .ts * { transition: none !important; } }
 `;
 
 export default function Timesheet() {
@@ -475,11 +452,9 @@ export default function Timesheet() {
   const [message, setMessage] = useState(null); // { kind: 'ok' | 'error', text }
 
   const [profile, setProfile] = useState({ employee_name: '', designation: '', rbi_email: '', tiu_email: '' });
-  const [ownHolidays, setHolidays] = useState({}); // this user's own list, used only without a company PDF
-  const [shared, setShared] = useState(null); // company list, the same for everyone
+  const [holidays, setHolidays] = useState({}); // company list, the same for everyone
   const [sharedError, setSharedError] = useState(false);
   const [showAllHolidays, setShowAllHolidays] = useState(false);
-  const holidays = shared ?? ownHolidays;
   const [weeks, setWeeks] = useState({});
 
   const [weekBegin, setWeekBegin] = useState('');
@@ -489,11 +464,6 @@ export default function Timesheet() {
   const typing = useRef(false);
 
   const [month, setMonth] = useState('');
-  const [newHoliday, setNewHoliday] = useState({ date: '', name: '' });
-  const pdfInput = useRef(null);
-  const [pdfRows, setPdfRows] = useState(null); // holidays found in a PDF, waiting to be added
-  const [pdfError, setPdfError] = useState('');
-  const pdfDialog = useRef(null);
   const [showMissing, setShowMissing] = useState(false); // mark empty details after a failed export
 
   const weekEnd = days[4]?.work_date ?? '';
@@ -503,9 +473,8 @@ export default function Timesheet() {
   // -------- load everything once, open on the current week --------
   useEffect(() => {
     const p = readStore(PROFILE_KEY);
-    const own = readStore(HOLIDAYS_KEY);
     const cached = readStore(SHARED_KEY);
-    const hol = cached.holidays ?? own;
+    const hol = cached.holidays ?? {};
     const wks = readStore(WEEKS_KEY);
     const monday = relativeMonday(0);
     setProfile({
@@ -514,8 +483,7 @@ export default function Timesheet() {
       rbi_email: p.rbi_email || '',
       tiu_email: p.tiu_email || '',
     });
-    setHolidays(own);
-    setShared(cached.holidays ?? null);
+    setHolidays(hol);
     setWeeks(wks);
     setWeekBegin(monday);
     setDays(wks[monday]?.days ?? buildDays(monday, hol));
@@ -524,7 +492,7 @@ export default function Timesheet() {
     loadSharedHolidays(cached)
       .then((result) => {
         writeStore(SHARED_KEY, result ?? {});
-        setShared(result?.holidays ?? null);
+        setHolidays(result?.holidays ?? {});
       })
       .catch((err) => {
         console.error(err);
@@ -544,17 +512,12 @@ export default function Timesheet() {
     return () => clearTimeout(t);
   }, [message]);
 
-  useEffect(() => {
-    if (pdfRows && !pdfDialog.current?.open) pdfDialog.current?.showModal();
-    if (!pdfRows && pdfDialog.current?.open) pdfDialog.current.close();
-  }, [pdfRows]);
-
   // When the company list arrives or changes, refresh the open week unless the user already worked on it
   useEffect(() => {
     if (!hydrated || dirty || savedWeek) return;
     setDays(buildDays(weekBegin, holidays));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shared]);
+  }, [holidays]);
 
   // -------- week selection --------
   const openWeek = (monday) => {
@@ -660,79 +623,6 @@ export default function Timesheet() {
     } finally {
       setLoading(false);
     }
-  };
-
-  // -------- holidays --------
-  const storeHolidays = (next) => {
-    if (!writeStore(HOLIDAYS_KEY, next)) {
-      setMessage({ kind: 'error', text: 'Could not save the holiday list. Browser storage is full or blocked.' });
-      return false;
-    }
-    setHolidays(next);
-    return true;
-  };
-  // Update the open week when its date is added to / removed from the list
-  const retypeOpenDay = (date, from, to) => {
-    if (!days.some((d) => d.work_date === date && d.type === from)) return;
-    setDays((prev) => prev.map((d) => (d.work_date === date && d.type === from ? makeDay(date, to) : d)));
-    if (savedWeek) setDirty(true);
-  };
-  const addHoliday = (e) => {
-    e.preventDefault();
-    const { date, name } = newHoliday;
-    if (!date || !name.trim()) return;
-    if (!storeHolidays({ ...ownHolidays, [date]: name.trim() })) return;
-    retypeOpenDay(date, 'work', 'holiday');
-    setNewHoliday({ date: '', name: '' });
-  };
-  const removeHoliday = (date) => {
-    const next = { ...ownHolidays };
-    delete next[date];
-    if (storeHolidays(next)) retypeOpenDay(date, 'holiday', 'work');
-  };
-
-  // -------- holiday PDF import --------
-  const importPdf = async (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    setPdfError('');
-    setMessage({ kind: 'ok', text: 'Reading the PDF…' });
-    try {
-      const { hasText, holidays: rows } = await readHolidayPdf(file);
-      if (rows.length === 0) {
-        return setMessage({
-          kind: 'error',
-          text: hasText
-            ? 'No holiday dates were found in this PDF. Please add them by hand.'
-            : 'This PDF is a scanned image, so its text cannot be read. Please add the holidays by hand.',
-        });
-      }
-      setMessage(null);
-      setPdfRows(rows);
-    } catch (err) {
-      console.error(err);
-      setMessage({
-        kind: 'error',
-        text: err?.name === 'PasswordException' ? 'This PDF is password protected.' : 'This PDF could not be read.',
-      });
-    }
-  };
-  const editPdfRow = (i, patch) => setPdfRows((rows) => rows.map((h, idx) => (idx === i ? { ...h, ...patch } : h)));
-  const pdfSelected = (pdfRows ?? []).filter((h) => h.selected);
-  const addPdfHolidays = () => {
-    if (pdfSelected.some((h) => !h.date || Number(h.date.slice(0, 4)) < 2000 || !h.name.trim())) {
-      return setPdfError('Every selected holiday needs a date and a name.');
-    }
-    const added = Object.fromEntries(pdfSelected.map((h) => [h.date, h.name.trim()]));
-    if (!storeHolidays({ ...ownHolidays, ...added })) return;
-    if (days.some((d) => d.type === 'work' && added[d.work_date])) {
-      setDays((prev) => prev.map((d) => (d.type === 'work' && added[d.work_date] ? makeDay(d.work_date, 'holiday') : d)));
-      if (savedWeek) setDirty(true);
-    }
-    setPdfRows(null);
-    const n = Object.keys(added).length;
-    setMessage({ kind: 'ok', text: `${n} ${n === 1 ? 'holiday' : 'holidays'} added. ${n === 1 ? 'That day fills' : 'Those days fill'} in as 0 hours.` });
   };
 
   // -------- monthly summary: each day counts in its own month --------
@@ -924,36 +814,7 @@ export default function Timesheet() {
           <section className="ts-card ts-side" data-testid="holidays">
             <div className="ts-head">
               <h2>Company holidays</h2>
-              {!shared && (
-                <>
-                  <button type="button" className="ts-btn" onClick={() => pdfInput.current?.click()}>Import PDF</button>
-                  <input ref={pdfInput} type="file" accept=".pdf,application/pdf" onChange={importPdf} aria-label="Holiday PDF" style={{ display: 'none' }} />
-                </>
-              )}
             </div>
-            {!shared && (
-              <form onSubmit={addHoliday}>
-                <input
-                  type="date"
-                  className="ts-input"
-                  required
-                  min="2000-01-01"
-                  aria-label="Holiday date"
-                  value={newHoliday.date}
-                  onChange={(e) => setNewHoliday((h) => ({ ...h, date: e.target.value }))}
-                />
-                <input
-                  type="text"
-                  className="ts-input"
-                  required
-                  aria-label="Holiday name"
-                  placeholder="Holiday name"
-                  value={newHoliday.name}
-                  onChange={(e) => setNewHoliday((h) => ({ ...h, name: e.target.value }))}
-                />
-                <button type="submit" className="ts-btn">Add holiday</button>
-              </form>
-            )}
             {sharedError && <p className="ts-error">The company holiday PDF could not be read.</p>}
             <div className="ts-list-head">
               <strong>{showAllHolidays ? 'All holidays' : holidayMonthName}</strong>
@@ -964,7 +825,9 @@ export default function Timesheet() {
               )}
             </div>
             {holidayList.length === 0 ? (
-              <p className="ts-empty">No holidays in {holidayMonthName}.</p>
+              <p className="ts-empty">
+                {allHolidays.length === 0 ? 'The company holiday list has not been added yet.' : `No holidays in ${holidayMonthName}.`}
+              </p>
             ) : (
               <ul className="ts-list">
                 {holidayList.map(([date, name]) => (
@@ -973,9 +836,6 @@ export default function Timesheet() {
                       <strong>{name}</strong>
                       <span>{parseYMDLocal(date).toLocaleDateString('en-GB', { weekday: 'short' })}, {formatDay(date, true)}</span>
                     </div>
-                    {!shared && (
-                      <button type="button" className="ts-x" aria-label={`Remove ${name}`} title="Remove" onClick={() => removeHoliday(date)}>×</button>
-                    )}
                   </li>
                 ))}
               </ul>
@@ -1059,34 +919,6 @@ export default function Timesheet() {
         )}
       </div>
 
-      {/* ---------- Holiday PDF preview ---------- */}
-      <dialog ref={pdfDialog} className="ts-dialog" aria-labelledby="pdf-title" data-testid="pdf-preview" onClose={() => setPdfRows(null)}>
-        {pdfRows && (
-          <>
-            <header>
-              <h2 id="pdf-title">Found {pdfRows.length} {pdfRows.length === 1 ? 'date' : 'dates'} in the PDF</h2>
-              <p>Check the dates, untick any you do not get, then add them.</p>
-            </header>
-            <div className="ts-dialog-rows">
-              {pdfRows.map((h, i) => (
-                <div key={i} className="ts-pdf-row">
-                  <input type="checkbox" aria-label={`Include ${h.name}`} checked={h.selected} onChange={(e) => editPdfRow(i, { selected: e.target.checked })} />
-                  <input type="date" className="ts-input" aria-label={`Date ${i + 1}`} value={h.date} onChange={(e) => editPdfRow(i, { date: e.target.value })} />
-                  <span>{h.date ? parseYMDLocal(h.date).toLocaleDateString('en-GB', { weekday: 'short' }) : ''}</span>
-                  <input type="text" className="ts-input" aria-label={`Name ${i + 1}`} value={h.name} onChange={(e) => editPdfRow(i, { name: e.target.value })} />
-                </div>
-              ))}
-            </div>
-            <footer>
-              {pdfError && <p className="ts-error" role="alert">{pdfError}</p>}
-              <button type="button" className="ts-btn" onClick={() => setPdfRows(null)}>Cancel</button>
-              <button type="button" className="ts-btn primary" disabled={pdfSelected.length === 0} onClick={addPdfHolidays}>
-                Add {pdfSelected.length} {pdfSelected.length === 1 ? 'holiday' : 'holidays'}
-              </button>
-            </footer>
-          </>
-        )}
-      </dialog>
     </div>
   );
 }
