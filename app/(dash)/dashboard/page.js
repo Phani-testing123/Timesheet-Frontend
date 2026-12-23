@@ -10,6 +10,11 @@ const PDFJS_URL = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build'
 const PROFILE_KEY = 'ts_profile_v1';
 const WEEKS_KEY = 'ts_weeks_v1'; // { "<monday>": { week_begin, week_end, days, exported } }
 const HOLIDAYS_KEY = 'ts_holidays_v1'; // { "YYYY-MM-DD": "Holiday name" }
+const SHARED_KEY = 'ts_shared_holidays_v1'; // last list read from the company PDF: { tag, holidays }
+
+// Company holiday list for ALL users: the file public/holidays.pdf in this project.
+// Replace that file and push to update everyone. While it does not exist, each user keeps their own list.
+const SHARED_PDF_URL = '/holidays.pdf';
 
 // -------- day types: change default hours here --------
 const DAY_TYPES = {
@@ -90,22 +95,6 @@ function writeStore(key, value) {
   } catch {
     return false;
   }
-}
-
-// -------- backup validation --------
-const YMD = /^\d{4}-\d{2}-\d{2}$/;
-function isValidWeek(key, w) {
-  return (
-    YMD.test(key) &&
-    w?.week_begin === key &&
-    YMD.test(w.week_end) &&
-    Array.isArray(w.days) &&
-    w.days.length === 5 &&
-    w.days.every(
-      (d) => YMD.test(d?.work_date) && Object.hasOwn(DAY_TYPES, d.type) &&
-        typeof d.hours === 'number' && d.hours >= 0 && d.hours <= 24
-    )
-  );
 }
 
 // -------- file helpers --------
@@ -309,6 +298,19 @@ async function readHolidayPdf(file) {
   }
 }
 
+// Company list from the shared PDF. Returns null when the PDF does not exist.
+async function loadSharedHolidays(cached) {
+  const res = await fetch(SHARED_PDF_URL, { cache: 'no-cache' });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`Holiday PDF: HTTP ${res.status}`);
+  const tag = res.headers.get('etag') || res.headers.get('last-modified') || '';
+  if (tag && cached.tag === tag && cached.holidays) return cached; // unchanged, no need to read it again
+  const file = new File([await res.blob()], 'holidays.pdf');
+  const { holidays: rows } = await readHolidayPdf(file);
+  if (rows.length === 0) throw new Error('Holiday PDF: no dates found');
+  return { tag, holidays: Object.fromEntries(rows.filter((h) => h.selected).map((h) => [h.date, h.name])) };
+}
+
 // -------- styles --------
 const CSS = `
   body { margin: 0; background: #f3f5f8; }
@@ -377,13 +379,15 @@ const CSS = `
 
   .ts-side { display: flex; flex-direction: column; }
   .ts-side form { display: grid; gap: 10px; }
-  .ts-list { list-style: none; margin: 18px 0 0; padding: 0; flex: 1 1 0; min-height: 180px; overflow-y: auto; }
+  .ts-side form { margin-bottom: 20px; }
+  .ts-list-head { display: flex; align-items: center; justify-content: space-between; min-height: 34px; padding-bottom: 6px; }
+  .ts-list { list-style: none; margin: 0; padding: 0; flex: 1 1 0; min-height: 180px; overflow-y: auto; }
   .ts-list li { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px; padding: 9px 0; border-top: 1px solid var(--line); }
   .ts-list strong { display: block; font-weight: 600; overflow-wrap: anywhere; }
   .ts-list span { font-size: 13px; color: var(--muted); }
   .ts-x { width: 32px; height: 32px; border: 0; border-radius: 6px; background: transparent; color: var(--muted) !important; font-size: 18px !important; line-height: 1; cursor: pointer; }
   .ts-x:hover { background: #fdecea; color: #b42318 !important; }
-  .ts-empty { margin-top: 18px !important; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); }
+  .ts-empty { padding-top: 14px; border-top: 1px solid var(--line); color: var(--muted); }
 
   .ts-month { display: flex; align-items: center; gap: 8px; }
   .ts-month strong { min-width: 140px; text-align: center; }
@@ -471,7 +475,11 @@ export default function Timesheet() {
   const [message, setMessage] = useState(null); // { kind: 'ok' | 'error', text }
 
   const [profile, setProfile] = useState({ employee_name: '', designation: '', rbi_email: '', tiu_email: '' });
-  const [holidays, setHolidays] = useState({});
+  const [ownHolidays, setHolidays] = useState({}); // this user's own list, used only without a company PDF
+  const [shared, setShared] = useState(null); // company list, the same for everyone
+  const [sharedError, setSharedError] = useState(false);
+  const [showAllHolidays, setShowAllHolidays] = useState(false);
+  const holidays = shared ?? ownHolidays;
   const [weeks, setWeeks] = useState({});
 
   const [weekBegin, setWeekBegin] = useState('');
@@ -482,7 +490,6 @@ export default function Timesheet() {
 
   const [month, setMonth] = useState('');
   const [newHoliday, setNewHoliday] = useState({ date: '', name: '' });
-  const restoreInput = useRef(null);
   const pdfInput = useRef(null);
   const [pdfRows, setPdfRows] = useState(null); // holidays found in a PDF, waiting to be added
   const [pdfError, setPdfError] = useState('');
@@ -496,7 +503,9 @@ export default function Timesheet() {
   // -------- load everything once, open on the current week --------
   useEffect(() => {
     const p = readStore(PROFILE_KEY);
-    const hol = readStore(HOLIDAYS_KEY);
+    const own = readStore(HOLIDAYS_KEY);
+    const cached = readStore(SHARED_KEY);
+    const hol = cached.holidays ?? own;
     const wks = readStore(WEEKS_KEY);
     const monday = relativeMonday(0);
     setProfile({
@@ -505,12 +514,22 @@ export default function Timesheet() {
       rbi_email: p.rbi_email || '',
       tiu_email: p.tiu_email || '',
     });
-    setHolidays(hol);
+    setHolidays(own);
+    setShared(cached.holidays ?? null);
     setWeeks(wks);
     setWeekBegin(monday);
     setDays(wks[monday]?.days ?? buildDays(monday, hol));
     setMonth(dateToYMD(new Date()).slice(0, 7));
     setHydrated(true);
+    loadSharedHolidays(cached)
+      .then((result) => {
+        writeStore(SHARED_KEY, result ?? {});
+        setShared(result?.holidays ?? null);
+      })
+      .catch((err) => {
+        console.error(err);
+        setSharedError(!cached.holidays); // with an earlier copy, keep using it
+      });
     fetch(`${apiUrl}/healthz`).catch(() => {}); // wakes the backend early so the export is quicker
   }, []);
 
@@ -529,6 +548,13 @@ export default function Timesheet() {
     if (pdfRows && !pdfDialog.current?.open) pdfDialog.current?.showModal();
     if (!pdfRows && pdfDialog.current?.open) pdfDialog.current.close();
   }, [pdfRows]);
+
+  // When the company list arrives or changes, refresh the open week unless the user already worked on it
+  useEffect(() => {
+    if (!hydrated || dirty || savedWeek) return;
+    setDays(buildDays(weekBegin, holidays));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shared]);
 
   // -------- week selection --------
   const openWeek = (monday) => {
@@ -655,12 +681,12 @@ export default function Timesheet() {
     e.preventDefault();
     const { date, name } = newHoliday;
     if (!date || !name.trim()) return;
-    if (!storeHolidays({ ...holidays, [date]: name.trim() })) return;
+    if (!storeHolidays({ ...ownHolidays, [date]: name.trim() })) return;
     retypeOpenDay(date, 'work', 'holiday');
     setNewHoliday({ date: '', name: '' });
   };
   const removeHoliday = (date) => {
-    const next = { ...holidays };
+    const next = { ...ownHolidays };
     delete next[date];
     if (storeHolidays(next)) retypeOpenDay(date, 'holiday', 'work');
   };
@@ -699,7 +725,7 @@ export default function Timesheet() {
       return setPdfError('Every selected holiday needs a date and a name.');
     }
     const added = Object.fromEntries(pdfSelected.map((h) => [h.date, h.name.trim()]));
-    if (!storeHolidays({ ...holidays, ...added })) return;
+    if (!storeHolidays({ ...ownHolidays, ...added })) return;
     if (days.some((d) => d.type === 'work' && added[d.work_date])) {
       setDays((prev) => prev.map((d) => (d.type === 'work' && added[d.work_date] ? makeDay(d.work_date, 'holiday') : d)));
       if (savedWeek) setDirty(true);
@@ -762,47 +788,16 @@ export default function Timesheet() {
     downloadBlob(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }), `Timesheet_Summary_${month}.csv`);
   };
 
-  // -------- backup / restore --------
-  const downloadBackup = () => {
-    const data = JSON.stringify({ version: 1, weeks, holidays }, null, 2);
-    downloadBlob(new Blob([data], { type: 'application/json' }), `Timesheet_Backup_${dateToYMD(new Date())}.json`);
-  };
-  const restoreBackup = async (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    let data;
-    try {
-      data = JSON.parse(await file.text());
-    } catch {
-      data = null;
-    }
-    const valid =
-      data?.version === 1 &&
-      data.weeks && typeof data.weeks === 'object' &&
-      data.holidays && typeof data.holidays === 'object' &&
-      Object.entries(data.weeks).every(([k, w]) => isValidWeek(k, w)) &&
-      Object.entries(data.holidays).every(([k, n]) => YMD.test(k) && typeof n === 'string');
-    if (!valid) return setMessage({ kind: 'error', text: 'That file is not a valid timesheet backup. Nothing was changed.' });
-    if (!window.confirm('Restore this backup? Weeks in the backup replace the same weeks saved here, and any unsaved changes are lost.')) return;
-
-    const nextWeeks = { ...weeks, ...data.weeks };
-    const nextHolidays = { ...holidays, ...data.holidays };
-    if (!writeStore(WEEKS_KEY, nextWeeks) || !storeHolidays(nextHolidays)) {
-      return setMessage({ kind: 'error', text: 'Could not finish the restore. Browser storage is full or blocked.' });
-    }
-    setWeeks(nextWeeks);
-    setDays(nextWeeks[weekBegin]?.days ?? buildDays(weekBegin, nextHolidays));
-    setDirty(false);
-    setMessage({ kind: 'ok', text: 'Backup restored.' });
-  };
-
   const styles = <style dangerouslySetInnerHTML={{ __html: CSS }} />;
   if (!hydrated) return <div className="ts">{styles}</div>;
 
   const weekStatus = dirty ? 'Unsaved changes' : savedWeek ? (savedWeek.exported ? 'Exported' : 'Saved') : 'Not saved yet';
   const today = dateToYMD(new Date());
-  const holidayList = Object.entries(holidays).sort(([a], [b]) => a.localeCompare(b));
+  // Holidays of one month: today's month, or the month of another week when it is opened
+  const holidayMonth = (today >= weekBegin && today <= dateToYMD(addDays(parseYMDLocal(weekBegin), 6)) ? today : weekBegin).slice(0, 7);
+  const holidayMonthName = parseYMDLocal(`${holidayMonth}-01`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+  const allHolidays = Object.entries(holidays).sort(([a], [b]) => a.localeCompare(b));
+  const holidayList = showAllHolidays ? allHolidays : allHolidays.filter(([date]) => date.startsWith(holidayMonth));
 
   return (
     <div className="ts">
@@ -929,32 +924,47 @@ export default function Timesheet() {
           <section className="ts-card ts-side" data-testid="holidays">
             <div className="ts-head">
               <h2>Company holidays</h2>
-              <button type="button" className="ts-btn" onClick={() => pdfInput.current?.click()}>Import PDF</button>
-              <input ref={pdfInput} type="file" accept=".pdf,application/pdf" onChange={importPdf} aria-label="Holiday PDF" style={{ display: 'none' }} />
+              {!shared && (
+                <>
+                  <button type="button" className="ts-btn" onClick={() => pdfInput.current?.click()}>Import PDF</button>
+                  <input ref={pdfInput} type="file" accept=".pdf,application/pdf" onChange={importPdf} aria-label="Holiday PDF" style={{ display: 'none' }} />
+                </>
+              )}
             </div>
-            <form onSubmit={addHoliday}>
-              <input
-                type="date"
-                className="ts-input"
-                required
-                min="2000-01-01"
-                aria-label="Holiday date"
-                value={newHoliday.date}
-                onChange={(e) => setNewHoliday((h) => ({ ...h, date: e.target.value }))}
-              />
-              <input
-                type="text"
-                className="ts-input"
-                required
-                aria-label="Holiday name"
-                placeholder="Holiday name"
-                value={newHoliday.name}
-                onChange={(e) => setNewHoliday((h) => ({ ...h, name: e.target.value }))}
-              />
-              <button type="submit" className="ts-btn">Add holiday</button>
-            </form>
+            {!shared && (
+              <form onSubmit={addHoliday}>
+                <input
+                  type="date"
+                  className="ts-input"
+                  required
+                  min="2000-01-01"
+                  aria-label="Holiday date"
+                  value={newHoliday.date}
+                  onChange={(e) => setNewHoliday((h) => ({ ...h, date: e.target.value }))}
+                />
+                <input
+                  type="text"
+                  className="ts-input"
+                  required
+                  aria-label="Holiday name"
+                  placeholder="Holiday name"
+                  value={newHoliday.name}
+                  onChange={(e) => setNewHoliday((h) => ({ ...h, name: e.target.value }))}
+                />
+                <button type="submit" className="ts-btn">Add holiday</button>
+              </form>
+            )}
+            {sharedError && <p className="ts-error">The company holiday PDF could not be read.</p>}
+            <div className="ts-list-head">
+              <strong>{showAllHolidays ? 'All holidays' : holidayMonthName}</strong>
+              {allHolidays.length > 0 && (
+                <button type="button" className="ts-link" onClick={() => setShowAllHolidays((v) => !v)}>
+                  {showAllHolidays ? 'Show one month' : `Show all (${allHolidays.length})`}
+                </button>
+              )}
+            </div>
             {holidayList.length === 0 ? (
-              <p className="ts-empty">No holidays yet. Dates you add here fill in as 0 hours.</p>
+              <p className="ts-empty">No holidays in {holidayMonthName}.</p>
             ) : (
               <ul className="ts-list">
                 {holidayList.map(([date, name]) => (
@@ -963,7 +973,9 @@ export default function Timesheet() {
                       <strong>{name}</strong>
                       <span>{parseYMDLocal(date).toLocaleDateString('en-GB', { weekday: 'short' })}, {formatDay(date, true)}</span>
                     </div>
-                    <button type="button" className="ts-x" aria-label={`Remove ${name}`} title="Remove" onClick={() => removeHoliday(date)}>×</button>
+                    {!shared && (
+                      <button type="button" className="ts-x" aria-label={`Remove ${name}`} title="Remove" onClick={() => removeHoliday(date)}>×</button>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -1031,11 +1043,8 @@ export default function Timesheet() {
             <div className="ts-foot">
               <div>
                 <button type="button" className="ts-btn" onClick={downloadMonthCsv}>Download month (CSV)</button>
-                <button type="button" className="ts-btn" onClick={downloadBackup}>Backup all data</button>
-                <button type="button" className="ts-btn" onClick={() => restoreInput.current?.click()}>Restore backup</button>
-                <input ref={restoreInput} type="file" accept=".json,application/json" onChange={restoreBackup} aria-label="Backup file" style={{ display: 'none' }} />
               </div>
-              <p>Saved only in this browser. Back up regularly.</p>
+              <p>Saved only in this browser. Clearing cookies and site data will delete it.</p>
             </div>
           </section>
         </main>
