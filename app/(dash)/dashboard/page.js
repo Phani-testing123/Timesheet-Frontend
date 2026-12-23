@@ -310,43 +310,162 @@ async function readHolidayPdf(file) {
 }
 
 // -------- styles --------
-const card = {
-  background: '#fff',
-  color: '#222',
-  padding: 24,
-  borderRadius: 8,
-  boxShadow: '0 4px 12px rgb(0 0 0 / 0.1)',
-  marginBottom: 20,
-};
-const h2 = { fontSize: 18, fontWeight: 600, margin: '0 0 12px' };
-const input = {
-  padding: '10px 12px',
-  borderRadius: 4,
-  border: '1px solid #aaa',
-  fontSize: 14,
-  background: '#fff',
-  color: '#222',
-};
-const button = {
-  padding: '9px 14px',
-  borderRadius: 6,
-  border: '1px solid #aaa',
-  background: '#fff',
-  color: '#222',
-  fontSize: 14,
-  cursor: 'pointer',
-};
-const primary = { ...button, background: '#0067b8', border: '1px solid #0067b8', color: '#fff', fontWeight: 600 };
-const row = { display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' };
-const cell = { padding: '8px 6px', borderBottom: '1px solid #e5e5e5', textAlign: 'center' };
-const TYPE_COLORS = {
-  work: { background: '#0067b8', color: '#fff' },
-  half: { background: '#ffe8a3', color: '#5c4400' },
-  leave: { background: '#fbd5d5', color: '#7a1515' },
-  holiday: { background: '#cfeed8', color: '#11502a' },
-};
+const CSS = `
+  body { margin: 0; background: #f3f5f8; }
+  .ts { --ink: #17212e; --muted: #566372; --line: #dfe4ea; --line-strong: #b9c2cc; --accent: #0b5cad; --accent-dark: #084886; --soft: #f7f9fb;
+    min-height: 100vh; background: #f3f5f8; color: var(--ink); font: 14px/1.45 Inter, 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif; }
+  .ts *, .ts-dialog * { box-sizing: border-box; }
+  .ts fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+  .ts h1, .ts h2, .ts p, .ts-dialog h2, .ts-dialog p { margin: 0; }
+  .ts button, .ts input, .ts-dialog button, .ts-dialog input { font: inherit; color: inherit; }
+  .ts-wrap { max-width: 1160px; margin: 0 auto; padding: 0 24px; }
 
-export default function Dashboard() {
+  .ts-top { position: sticky; top: 0; z-index: 5; background: #fff; border-bottom: 1px solid var(--line); }
+  .ts-top .ts-wrap { min-height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .ts-top h1 { font-size: 18px; font-weight: 700; }
+  .ts-actions { display: flex; gap: 10px; }
+
+  .ts-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 38px; padding: 0 14px; border: 1px solid var(--line-strong);
+    border-radius: 7px; background: #fff; font-weight: 600 !important; cursor: pointer; white-space: nowrap; transition: background 0.12s, border-color 0.12s; }
+  .ts-btn:hover { background: var(--soft); border-color: #8d99a6; }
+  .ts-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .ts-btn.primary:hover { background: var(--accent-dark); border-color: var(--accent-dark); }
+  .ts-btn.icon { width: 38px; padding: 0; }
+  .ts-btn:disabled, fieldset:disabled .ts-btn { opacity: 0.6; cursor: not-allowed; }
+  .ts :focus-visible, .ts-dialog :focus-visible { outline: 2px solid var(--accent, #0b5cad); outline-offset: 2px; }
+
+  .ts-main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; padding-top: 24px; padding-bottom: 56px; }
+  .ts-card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 22px 24px; min-width: 0; }
+  .ts-card.wide { grid-column: 1 / -1; }
+  .ts-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+  .ts-card h2, .ts-dialog h2 { font-size: 16px; font-weight: 700; }
+
+  .ts-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+  .ts-fields.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ts-field label { display: block; margin-bottom: 6px; font-size: 13px; font-weight: 600; color: var(--muted); }
+  .ts-input { width: 100%; height: 40px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 7px; background: #fff; }
+  .ts-input:hover { border-color: #8d99a6; }
+  .ts-input[aria-invalid='true'] { border-color: #b42318; background: #fff6f5; }
+  .ts-input::placeholder { color: #75808c; opacity: 1; }
+  .ts-error { margin-top: 5px !important; font-size: 13px; color: #b42318; }
+
+  .ts-range { font-size: 22px !important; letter-spacing: -0.01em; }
+  .ts-status { display: inline-block; margin-top: 4px; font-size: 13px; color: var(--muted); }
+  .ts-status.dirty { color: #8a4600; font-weight: 600; }
+  .ts-seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 8px; background: #e9edf1; }
+  .ts-seg button { min-height: 32px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; font-size: 13px; font-weight: 600; color: #45515e; cursor: pointer; white-space: nowrap; }
+  .ts-seg button:hover { color: var(--ink); background: #dfe5ea; }
+  .ts-seg button[aria-pressed='true'] { background: #fff; color: var(--accent-dark); box-shadow: 0 1px 2px rgb(23 33 46 / 0.18); }
+  .ts-seg button.half[aria-pressed='true'] { background: #ffe59a; color: #574000; }
+  .ts-seg button.leave[aria-pressed='true'] { background: #f9d0cd; color: #7a1a13; }
+  .ts-seg button.holiday[aria-pressed='true'] { background: #c5e9d0; color: #0f4c27; }
+
+  .ts-days { margin-top: 20px; }
+  .ts-day { display: grid; grid-template-columns: minmax(0, 1fr) auto 92px; align-items: center; gap: 16px; min-height: 62px; padding: 8px 0; border-top: 1px solid var(--line); }
+  .ts-day-name { font-weight: 600; }
+  .ts-day-name span { margin-left: 6px; font-weight: 400; color: var(--muted); }
+  .ts-day-note { font-size: 13px; color: #1b6b3a; }
+  .ts-day-note.today { color: var(--accent); }
+  .ts-hours { position: relative; }
+  .ts-hours .ts-input { padding-right: 30px; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; appearance: textfield; -moz-appearance: textfield; }
+  .ts-hours input::-webkit-inner-spin-button, .ts-hours input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+  .ts-hours span { position: absolute; right: 12px; top: 0; line-height: 40px; color: var(--muted); pointer-events: none; }
+  .ts-total { display: flex; justify-content: flex-end; gap: 32px; padding-top: 16px; border-top: 1px solid var(--line-strong); }
+  .ts-total div { text-align: right; }
+  .ts-total span { display: block; font-size: 13px; color: var(--muted); }
+  .ts-total strong { font-size: 20px; font-variant-numeric: tabular-nums; }
+
+  .ts-side { display: flex; flex-direction: column; }
+  .ts-side form { display: grid; gap: 10px; }
+  .ts-list { list-style: none; margin: 18px 0 0; padding: 0; flex: 1 1 0; min-height: 180px; overflow-y: auto; }
+  .ts-list li { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px; padding: 9px 0; border-top: 1px solid var(--line); }
+  .ts-list strong { display: block; font-weight: 600; overflow-wrap: anywhere; }
+  .ts-list span { font-size: 13px; color: var(--muted); }
+  .ts-x { width: 32px; height: 32px; border: 0; border-radius: 6px; background: transparent; color: var(--muted) !important; font-size: 18px !important; line-height: 1; cursor: pointer; }
+  .ts-x:hover { background: #fdecea; color: #b42318 !important; }
+  .ts-empty { margin-top: 18px !important; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); }
+
+  .ts-month { display: flex; align-items: center; gap: 8px; }
+  .ts-month strong { min-width: 140px; text-align: center; }
+  .ts-stats { display: grid; grid-template-columns: repeat(5, 1fr); border: 1px solid var(--line); border-radius: 8px; background: var(--soft); margin-bottom: 18px; }
+  .ts-stats > div { padding: 14px 18px; border-left: 1px solid var(--line); }
+  .ts-stats > div:first-child { border-left: 0; }
+  .ts-stats b { display: block; font-size: 24px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+  .ts-stats span { font-size: 13px; color: var(--muted); }
+  .ts-scroll { overflow-x: auto; }
+  .ts-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  .ts-table th { padding: 8px; font-size: 13px; font-weight: 600; color: var(--muted); text-align: center; border-bottom: 1px solid var(--line-strong); }
+  .ts-table td { height: 46px; padding: 4px 8px; text-align: center; border-bottom: 1px solid var(--line); }
+  .ts-table th:first-child, .ts-table td:first-child { text-align: left; white-space: nowrap; }
+  .ts-table tbody tr:hover { background: var(--soft); }
+  .ts-link { border: 0; padding: 4px 0; background: none; color: var(--accent) !important; font-weight: 600 !important; cursor: pointer; }
+  .ts-link:hover { text-decoration: underline; }
+  .ts-tag { display: inline-block; padding: 2px 9px; border-radius: 5px; font-size: 13px; font-weight: 600; }
+  .ts-tag.half { background: #ffe59a; color: #574000; }
+  .ts-tag.leave { background: #f9d0cd; color: #7a1a13; }
+  .ts-tag.holiday { background: #c5e9d0; color: #0f4c27; }
+  .ts-none { color: #6b7682; }
+  .ts-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 18px; }
+  .ts-foot > div { display: flex; flex-wrap: wrap; gap: 10px; }
+  .ts-foot p { font-size: 13px; color: var(--muted); }
+
+  .ts-toast { position: fixed; z-index: 20; top: 78px; right: 24px; max-width: min(420px, calc(100vw - 32px)); display: flex; align-items: flex-start; gap: 10px;
+    padding: 12px 10px 12px 16px; border-radius: 8px; background: #17452a; color: #fff; box-shadow: 0 10px 30px rgb(23 33 46 / 0.25); overflow-wrap: anywhere; }
+  .ts-toast.error { background: #8f1d14; }
+  .ts-toast p { flex: 1; padding-top: 2px; }
+  .ts-toast button { border: 0; background: transparent; color: #fff; width: 26px; height: 26px; border-radius: 5px; font-size: 18px; line-height: 1; cursor: pointer; }
+  .ts-toast button:hover { background: rgb(255 255 255 / 0.18); }
+
+  .ts-dialog { width: min(640px, calc(100vw - 24px)); max-height: min(720px, calc(100vh - 32px)); padding: 0; border: 0; border-radius: 12px; color: #17212e;
+    font: 14px/1.45 Inter, 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif; box-shadow: 0 24px 64px rgb(23 33 46 / 0.35);
+    --ink: #17212e; --muted: #566372; --line: #dfe4ea; --line-strong: #b9c2cc; --accent: #0b5cad; --accent-dark: #084886; --soft: #f7f9fb; }
+  .ts-dialog[open] { display: flex; flex-direction: column; }
+  .ts-dialog::backdrop { background: rgb(23 33 46 / 0.5); }
+  .ts-dialog header { padding: 20px 24px 14px; }
+  .ts-dialog header p { color: var(--muted); margin-top: 4px; }
+  .ts-dialog-rows { overflow-y: auto; padding: 0 24px; }
+  .ts-pdf-row { display: grid; grid-template-columns: 20px 150px 34px minmax(0, 1fr); align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+  .ts-pdf-row input[type='checkbox'] { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+  .ts-pdf-row > span { color: var(--muted); font-size: 13px; }
+  .ts-dialog footer { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 16px 24px; border-top: 1px solid var(--line); }
+  .ts-dialog footer .ts-error { margin: 0 auto 0 0 !important; }
+
+  @media (max-width: 960px) {
+    .ts-main { grid-template-columns: minmax(0, 1fr); }
+    .ts-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .ts-list { flex: none; min-height: 0; max-height: 320px; }
+  }
+  @media (max-width: 640px) {
+    .ts-wrap { padding: 0 12px; }
+    .ts-main { gap: 12px; padding-top: 12px; padding-bottom: 96px; }
+    .ts-card { padding: 18px 16px; }
+    .ts-fields:not(.two) { grid-template-columns: minmax(0, 1fr); }
+    .ts-top .ts-wrap { min-height: 54px; }
+    .ts-actions { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; padding: 12px; background: #fff; border-top: 1px solid var(--line); }
+    .ts-actions .ts-btn { flex: 1; min-height: 46px; }
+    .ts-seg { display: flex; width: 100%; }
+    .ts-seg button { flex: 1; min-height: 38px; padding: 0 6px; }
+    .ts-input { font-size: 16px !important; height: 42px; }
+    .ts-hours span { line-height: 42px; }
+    .ts-day { grid-template-columns: minmax(0, 1fr) 92px; gap: 8px 12px; padding: 12px 0; }
+    .ts-day .ts-seg { grid-column: 1 / -1; grid-row: 2; }
+    .ts-total { justify-content: space-between; gap: 12px; }
+    .ts-total div { text-align: left; }
+    .ts-stats { grid-template-columns: repeat(6, 1fr); }
+    .ts-stats > div { grid-column: span 2; padding: 12px; }
+    .ts-stats > div:nth-child(-n + 2) { grid-column: span 3; border-bottom: 1px solid var(--line); }
+    .ts-stats > div:nth-child(3) { border-left: 0; }
+    .ts-table { min-width: 560px; }
+    .ts-toast { top: 64px; right: 12px; left: 12px; max-width: none; }
+    .ts-dialog header, .ts-dialog footer { padding-left: 16px; padding-right: 16px; }
+    .ts-dialog-rows { padding: 0 16px; }
+    .ts-pdf-row { grid-template-columns: 20px minmax(0, 1fr) 34px; }
+    .ts-pdf-row input[type='text'] { grid-column: 2 / -1; }
+  }
+  @media (prefers-reduced-motion: reduce) { .ts *, .ts-dialog * { transition: none !important; } }
+`;
+
+export default function Timesheet() {
   const [hydrated, setHydrated] = useState(false);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState(null); // { kind: 'ok' | 'error', text }
@@ -366,7 +485,9 @@ export default function Dashboard() {
   const restoreInput = useRef(null);
   const pdfInput = useRef(null);
   const [pdfRows, setPdfRows] = useState(null); // holidays found in a PDF, waiting to be added
-  const [holidayMessage, setHolidayMessage] = useState(null);
+  const [pdfError, setPdfError] = useState('');
+  const pdfDialog = useRef(null);
+  const [showMissing, setShowMissing] = useState(false); // mark empty details after a failed export
 
   const weekEnd = days[4]?.work_date ?? '';
   const total = sumHours(days);
@@ -396,6 +517,18 @@ export default function Dashboard() {
   useEffect(() => {
     if (hydrated) writeStore(PROFILE_KEY, profile);
   }, [profile, hydrated]);
+
+  // success messages close by themselves, errors stay until closed
+  useEffect(() => {
+    if (message?.kind !== 'ok') return;
+    const t = setTimeout(() => setMessage(null), 5000);
+    return () => clearTimeout(t);
+  }, [message]);
+
+  useEffect(() => {
+    if (pdfRows && !pdfDialog.current?.open) pdfDialog.current?.showModal();
+    if (!pdfRows && pdfDialog.current?.open) pdfDialog.current.close();
+  }, [pdfRows]);
 
   // -------- week selection --------
   const openWeek = (monday) => {
@@ -466,7 +599,10 @@ export default function Dashboard() {
   };
 
   const handleExport = async () => {
-    if (PROFILE_FIELDS.some((f) => !profile[f.id].trim())) {
+    const missing = PROFILE_FIELDS.find((f) => !profile[f.id].trim());
+    if (missing) {
+      setShowMissing(true);
+      document.getElementById(missing.id)?.focus();
       return setMessage({ kind: 'error', text: 'Please fill Employee Name, Designation, RBI Email and TIU Email.' });
     }
     const err = hoursError();
@@ -534,23 +670,23 @@ export default function Dashboard() {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    setPdfRows(null);
-    setHolidayMessage({ kind: 'ok', text: 'Reading the PDF…' });
+    setPdfError('');
+    setMessage({ kind: 'ok', text: 'Reading the PDF…' });
     try {
       const { hasText, holidays: rows } = await readHolidayPdf(file);
       if (rows.length === 0) {
-        return setHolidayMessage({
+        return setMessage({
           kind: 'error',
           text: hasText
             ? 'No holiday dates were found in this PDF. Please add them by hand.'
             : 'This PDF is a scanned image, so its text cannot be read. Please add the holidays by hand.',
         });
       }
-      setHolidayMessage(null);
+      setMessage(null);
       setPdfRows(rows);
     } catch (err) {
       console.error(err);
-      setHolidayMessage({
+      setMessage({
         kind: 'error',
         text: err?.name === 'PasswordException' ? 'This PDF is password protected.' : 'This PDF could not be read.',
       });
@@ -560,7 +696,7 @@ export default function Dashboard() {
   const pdfSelected = (pdfRows ?? []).filter((h) => h.selected);
   const addPdfHolidays = () => {
     if (pdfSelected.some((h) => !h.date || Number(h.date.slice(0, 4)) < 2000 || !h.name.trim())) {
-      return setHolidayMessage({ kind: 'error', text: 'Every selected holiday needs a date and a name.' });
+      return setPdfError('Every selected holiday needs a date and a name.');
     }
     const added = Object.fromEntries(pdfSelected.map((h) => [h.date, h.name.trim()]));
     if (!storeHolidays({ ...holidays, ...added })) return;
@@ -569,7 +705,8 @@ export default function Dashboard() {
       if (savedWeek) setDirty(true);
     }
     setPdfRows(null);
-    setHolidayMessage({ kind: 'ok', text: `${Object.keys(added).length} holidays added. Those days now fill in as 0 hours.` });
+    const n = Object.keys(added).length;
+    setMessage({ kind: 'ok', text: `${n} ${n === 1 ? 'holiday' : 'holidays'} added. ${n === 1 ? 'That day fills' : 'Those days fill'} in as 0 hours.` });
   };
 
   // -------- monthly summary: each day counts in its own month --------
@@ -660,282 +797,287 @@ export default function Dashboard() {
     setMessage({ kind: 'ok', text: 'Backup restored.' });
   };
 
-  if (!hydrated) return null;
+  const styles = <style dangerouslySetInnerHTML={{ __html: CSS }} />;
+  if (!hydrated) return <div className="ts">{styles}</div>;
 
   const weekStatus = dirty ? 'Unsaved changes' : savedWeek ? (savedWeek.exported ? 'Exported' : 'Saved') : 'Not saved yet';
+  const today = dateToYMD(new Date());
+  const holidayList = Object.entries(holidays).sort(([a], [b]) => a.localeCompare(b));
 
   return (
-    <main style={{ maxWidth: 800, margin: '24px auto', padding: '0 12px', fontFamily: 'Segoe UI, Tahoma, Geneva, Verdana, sans-serif' }}>
-      <fieldset disabled={loading} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-        {/* ---------- Timesheet ---------- */}
-        <div style={card}>
-          <h1 style={{ fontWeight: 700, margin: '0 0 20px' }}>Timesheet Export</h1>
-
-          <section style={{ marginBottom: 24 }}>
-            <h2 style={h2}>Employee Details</h2>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16 }}>
-              {PROFILE_FIELDS.map((f) => (
-                <div key={f.id} style={{ flex: '1 1 300px', display: 'flex', flexDirection: 'column' }}>
-                  <label htmlFor={f.id} style={{ marginBottom: 6, fontWeight: 500 }}>{f.label}</label>
-                  <input
-                    id={f.id}
-                    type={f.type}
-                    value={profile[f.id]}
-                    placeholder={f.placeholder}
-                    onChange={(e) => setProfile((p) => ({ ...p, [f.id]: e.target.value }))}
-                    style={input}
-                  />
-                </div>
-              ))}
+    <div className="ts">
+      {styles}
+      <fieldset disabled={loading}>
+        <header className="ts-top">
+          <div className="ts-wrap">
+            <h1>Timesheet</h1>
+            <div className="ts-actions">
+              <button type="button" className="ts-btn" onClick={handleSave}>Save week</button>
+              <button type="button" className="ts-btn primary" onClick={handleExport}>{loading ? 'Exporting…' : 'Export Excel'}</button>
             </div>
-          </section>
+          </div>
+        </header>
 
-          <section style={{ marginBottom: 24 }}>
-            <h2 style={h2}>Week</h2>
-            <div style={row}>
-              {[['Last week', -1], ['This week', 0], ['Next week', 1]].map(([label, n]) => {
-                const active = weekBegin === relativeMonday(n);
+        <main className="ts-wrap ts-main">
+          {/* ---------- Employee details ---------- */}
+          <section className="ts-card wide">
+            <div className="ts-head"><h2>Employee details</h2></div>
+            <div className="ts-fields">
+              {PROFILE_FIELDS.map((f) => {
+                const missing = showMissing && !profile[f.id].trim();
                 return (
-                  <button key={label} type="button" aria-pressed={active} onClick={() => openWeek(relativeMonday(n))} style={active ? primary : button}>
-                    {label}
-                  </button>
+                  <div key={f.id} className="ts-field">
+                    <label htmlFor={f.id}>{f.label}</label>
+                    <input
+                      id={f.id}
+                      className="ts-input"
+                      type={f.type}
+                      value={profile[f.id]}
+                      placeholder={f.placeholder}
+                      aria-invalid={missing}
+                      onChange={(e) => setProfile((p) => ({ ...p, [f.id]: e.target.value }))}
+                    />
+                    {missing && <p className="ts-error">Required</p>}
+                  </div>
                 );
               })}
             </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, marginTop: 14 }}>
+          </section>
+
+          {/* ---------- Week ---------- */}
+          <section className="ts-card" data-testid="week">
+            <div className="ts-head">
+              <div>
+                <h2 className="ts-range">Mon {formatDay(weekBegin)} to Fri {formatDay(weekEnd, true)}</h2>
+                <span data-testid="week-status" className={`ts-status${dirty ? ' dirty' : ''}`}>{weekStatus}</span>
+              </div>
+              <div className="ts-seg">
+                {[['Last week', -1], ['This week', 0], ['Next week', 1]].map(([label, n]) => (
+                  <button key={label} type="button" aria-pressed={weekBegin === relativeMonday(n)} onClick={() => openWeek(relativeMonday(n))}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="ts-fields two">
               {[['week_begin', 'Week Begin (Monday)', weekBegin], ['week_end', 'Week End (Friday)', weekEnd]].map(([field, label, value]) => (
-                <div key={field} style={{ flex: '1 1 200px', display: 'flex', flexDirection: 'column' }}>
-                  <label htmlFor={field} style={{ marginBottom: 6, fontWeight: 500 }}>{label}</label>
+                <div key={field} className="ts-field">
+                  <label htmlFor={field}>{label}</label>
                   <input
                     id={field}
+                    className="ts-input"
                     type="date"
                     value={draft?.field === field ? draft.value : value}
                     onPointerDown={() => { typing.current = false; }}
                     onKeyDown={() => { typing.current = true; }}
                     onChange={(e) => pickDate(field, e.target.value)}
                     onBlur={() => { typing.current = false; setDraft(null); }}
-                    style={input}
                   />
                 </div>
               ))}
             </div>
-            <p style={{ margin: '12px 0 0' }}>
-              <strong>Mon {formatDay(weekBegin)} to Fri {formatDay(weekEnd, true)}</strong>
-              <span data-testid="week-status" style={{ marginLeft: 10, color: dirty ? '#9a4b00' : '#555', fontSize: 14 }}>{weekStatus}</span>
-            </p>
-          </section>
 
-          <section>
-            <h2 style={h2}>Daily Hours</h2>
-            {days.map((d, i) => (
-              <div key={d.work_date} data-testid={`day-${WEEKDAYS[i]}`} style={{ ...row, padding: '10px 0', borderBottom: '1px solid #e5e5e5' }}>
-                <div style={{ flex: '1 1 120px' }}>
-                  <strong>{WEEKDAYS[i]}</strong> {formatDay(d.work_date)}
-                  {holidays[d.work_date] !== undefined && (
-                    <div style={{ fontSize: 13, color: '#11502a' }}>{holidays[d.work_date]}</div>
-                  )}
-                </div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                  {Object.entries(DAY_TYPES).map(([type, { label }]) => (
-                    <button
-                      key={type}
-                      type="button"
-                      aria-pressed={d.type === type}
-                      onClick={() => d.type !== type && updateDay(i, makeDay(d.work_date, type))}
-                      style={{ ...button, padding: '7px 10px', fontSize: 13, ...(d.type === type ? { ...TYPE_COLORS[type], fontWeight: 600 } : {}) }}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-                <input
-                  type="number"
-                  step="0.25"
-                  min="0"
-                  max="24"
-                  aria-label={`Hours for ${WEEKDAYS[i]}`}
-                  value={d.hours}
-                  onChange={(e) => changeHours(i, e.target.value)}
-                  onFocus={(e) => e.target.select()}
-                  style={{ ...input, width: 70, textAlign: 'center' }}
-                />
-              </div>
-            ))}
-            <p data-testid="week-total" style={{ textAlign: 'right', margin: '12px 0' }}>
-              Total <strong>{fmtHours(total)}</strong> · Regular {fmtHours(Math.min(total, 40))} · Overtime {fmtHours(Math.max(total - 40, 0))}
-            </p>
-          </section>
-
-          <div style={row}>
-            <button type="button" onClick={handleExport} style={{ ...primary, padding: '12px 20px', opacity: loading ? 0.7 : 1 }}>
-              {loading ? 'Exporting…' : 'Export Excel'}
-            </button>
-            <button type="button" onClick={handleSave} style={{ ...button, padding: '12px 20px' }}>Save week</button>
-          </div>
-          <div role="status">
-            {message && (
-              <p
-                style={{
-                  margin: '14px 0 0',
-                  padding: '10px 12px',
-                  borderRadius: 4,
-                  overflowWrap: 'anywhere',
-                  ...(message.kind === 'ok' ? TYPE_COLORS.holiday : TYPE_COLORS.leave),
-                }}
-              >
-                {message.text}
-              </p>
-            )}
-          </div>
-        </div>
-
-        {/* ---------- Monthly summary ---------- */}
-        <div style={card} data-testid="monthly">
-          <div style={{ ...row, justifyContent: 'space-between', marginBottom: 14 }}>
-            <h2 style={{ ...h2, margin: 0 }}>Monthly Summary</h2>
-            <div style={row}>
-              <button type="button" aria-label="Previous month" onClick={() => setMonth(shiftMonth(month, -1))} style={button}>‹</button>
-              <strong style={{ minWidth: 130, textAlign: 'center' }}>
-                {parseYMDLocal(`${month}-01`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}
-              </strong>
-              <button type="button" aria-label="Next month" onClick={() => setMonth(shiftMonth(month, 1))} style={button}>›</button>
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
-            {[
-              ['Total hours', summary.totals.hours],
-              ['Days worked', summary.totals.worked],
-              ['Leave days', summary.totals.leave],
-              ['Holidays', summary.totals.holidays],
-              ['Days not saved', summary.totals.missing],
-            ].map(([label, value]) => (
-              <div key={label} data-testid={`stat-${label}`} style={{ flex: '1 1 110px', padding: 12, background: '#f4f6f8', borderRadius: 6 }}>
-                <div style={{ fontSize: 22, fontWeight: 700 }}>{fmtHours(value)}</div>
-                <div style={{ fontSize: 13, color: '#555' }}>{label}</div>
-              </div>
-            ))}
-          </div>
-
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
-              <thead>
-                <tr>
-                  <th style={{ ...cell, textAlign: 'left' }}>Week of</th>
-                  {WEEKDAYS.map((w) => <th key={w} style={cell}>{w}</th>)}
-                  <th style={cell}>Hours</th>
-                  <th style={cell}>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {summary.rows.map((r) => (
-                  <tr key={r.key}>
-                    <td style={{ ...cell, textAlign: 'left', whiteSpace: 'nowrap' }}>
+            <div className="ts-days">
+              {days.map((d, i) => (
+                <div key={d.work_date} className="ts-day" data-testid={`day-${WEEKDAYS[i]}`}>
+                  <div>
+                    <div className="ts-day-name">{WEEKDAYS[i]}<span>{formatDay(d.work_date)}</span></div>
+                    {holidays[d.work_date] !== undefined
+                      ? <div className="ts-day-note">{holidays[d.work_date]}</div>
+                      : d.work_date === today && <div className="ts-day-note today">Today</div>}
+                  </div>
+                  <div className="ts-seg">
+                    {Object.entries(DAY_TYPES).map(([type, { label }]) => (
                       <button
+                        key={type}
                         type="button"
-                        onClick={() => openWeek(r.key)}
-                        style={{ background: 'none', border: 0, padding: 0, color: '#0067b8', textDecoration: 'underline', cursor: 'pointer', font: 'inherit' }}
+                        className={type}
+                        aria-pressed={d.type === type}
+                        onClick={() => d.type !== type && updateDay(i, makeDay(d.work_date, type))}
                       >
-                        {formatDay(r.key)}
+                        {label}
                       </button>
-                    </td>
-                    {r.cells.map((c, i) => {
-                      if (!c) return <td key={i} style={cell} />;
-                      if (!c.day) return <td key={i} style={{ ...cell, color: '#767676' }}>–</td>;
-                      const { type, hours } = c.day;
-                      const text = type === 'holiday' ? 'Holiday' : type === 'leave' ? 'Leave' : fmtHours(hours);
-                      return (
-                        <td key={i} style={{ ...cell, ...(type === 'work' ? {} : TYPE_COLORS[type]) }} title={type === 'holiday' ? holidays[c.date] : undefined}>
-                          {text}
-                        </td>
-                      );
-                    })}
-                    <td style={{ ...cell, fontWeight: 600 }}>{r.rec ? fmtHours(r.hours) : '–'}</td>
-                    <td style={cell}>{r.rec ? (r.rec.exported ? 'Exported' : 'Saved') : 'Not saved'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <div style={{ ...row, marginTop: 16 }}>
-            <button type="button" onClick={downloadMonthCsv} style={button}>Download month (CSV)</button>
-            <button type="button" onClick={downloadBackup} style={button}>Backup all data</button>
-            <button type="button" onClick={() => restoreInput.current?.click()} style={button}>Restore backup</button>
-            <input ref={restoreInput} type="file" accept=".json,application/json" onChange={restoreBackup} aria-label="Backup file" style={{ display: 'none' }} />
-          </div>
-          <p style={{ fontSize: 13, color: '#555', margin: '10px 0 0' }}>
-            Your data is stored only in this browser. Clearing browser data deletes it, so take a backup regularly.
-          </p>
-        </div>
-
-        {/* ---------- Holidays ---------- */}
-        <div style={card} data-testid="holidays">
-          <h2 style={h2}>Company Holidays</h2>
-          <form onSubmit={addHoliday} style={{ ...row, marginBottom: 12 }}>
-            <input
-              type="date"
-              required
-              min="2000-01-01"
-              aria-label="Holiday date"
-              value={newHoliday.date}
-              onChange={(e) => setNewHoliday((h) => ({ ...h, date: e.target.value }))}
-              style={input}
-            />
-            <input
-              type="text"
-              required
-              aria-label="Holiday name"
-              placeholder="Holiday name"
-              value={newHoliday.name}
-              onChange={(e) => setNewHoliday((h) => ({ ...h, name: e.target.value }))}
-              style={{ ...input, flex: '1 1 180px' }}
-            />
-            <button type="submit" style={button}>Add holiday</button>
-            <button type="button" onClick={() => pdfInput.current?.click()} style={primary}>Import PDF</button>
-            <input ref={pdfInput} type="file" accept=".pdf,application/pdf" onChange={importPdf} aria-label="Holiday PDF" style={{ display: 'none' }} />
-          </form>
-          <div role="status">
-            {holidayMessage && (
-              <p style={{ margin: '0 0 12px', padding: '10px 12px', borderRadius: 4, ...(holidayMessage.kind === 'ok' ? TYPE_COLORS.holiday : TYPE_COLORS.leave) }}>
-                {holidayMessage.text}
-              </p>
-            )}
-          </div>
-          {pdfRows && (
-            <div data-testid="pdf-preview" style={{ background: '#f4f6f8', borderRadius: 6, padding: 14, marginBottom: 14 }}>
-              <strong>Found {pdfRows.length} dates in the PDF</strong>
-              <p style={{ fontSize: 13, color: '#555', margin: '4px 0 10px' }}>Check the dates, untick any you do not get, then add them.</p>
-              {pdfRows.map((h, i) => (
-                <div key={i} style={{ ...row, flexWrap: 'nowrap', marginBottom: 6 }}>
-                  <input type="checkbox" aria-label={`Include ${h.name}`} checked={h.selected} onChange={(e) => editPdfRow(i, { selected: e.target.checked })} />
-                  <input type="date" aria-label={`Date ${i + 1}`} value={h.date} onChange={(e) => editPdfRow(i, { date: e.target.value })} style={{ ...input, padding: '6px 8px' }} />
-                  <span style={{ width: 34, fontSize: 13, color: '#555' }}>
-                    {h.date ? parseYMDLocal(h.date).toLocaleDateString('en-GB', { weekday: 'short' }) : ''}
-                  </span>
-                  <input type="text" aria-label={`Name ${i + 1}`} value={h.name} onChange={(e) => editPdfRow(i, { name: e.target.value })} style={{ ...input, padding: '6px 8px', flex: '1 1 0', minWidth: 0 }} />
+                    ))}
+                  </div>
+                  <div className="ts-hours">
+                    <input
+                      className="ts-input"
+                      type="number"
+                      step="0.25"
+                      min="0"
+                      max="24"
+                      aria-label={`Hours for ${WEEKDAYS[i]}`}
+                      value={d.hours}
+                      onChange={(e) => changeHours(i, e.target.value)}
+                      onFocus={(e) => e.target.select()}
+                      onWheel={(e) => e.currentTarget.blur()}
+                    />
+                    <span aria-hidden="true">h</span>
+                  </div>
                 </div>
               ))}
-              <div style={{ ...row, marginTop: 12 }}>
-                <button type="button" disabled={pdfSelected.length === 0} onClick={addPdfHolidays} style={primary}>Add {pdfSelected.length} holidays</button>
-                <button type="button" onClick={() => setPdfRows(null)} style={button}>Cancel</button>
+            </div>
+            <div className="ts-total" data-testid="week-total">
+              <div><span>Total</span> <strong>{fmtHours(total)}</strong></div>
+              <div><span>Regular</span> <strong>{fmtHours(Math.min(total, 40))}</strong></div>
+              <div><span>Overtime</span> <strong>{fmtHours(Math.max(total - 40, 0))}</strong></div>
+            </div>
+          </section>
+
+          {/* ---------- Holidays ---------- */}
+          <section className="ts-card ts-side" data-testid="holidays">
+            <div className="ts-head">
+              <h2>Company holidays</h2>
+              <button type="button" className="ts-btn" onClick={() => pdfInput.current?.click()}>Import PDF</button>
+              <input ref={pdfInput} type="file" accept=".pdf,application/pdf" onChange={importPdf} aria-label="Holiday PDF" style={{ display: 'none' }} />
+            </div>
+            <form onSubmit={addHoliday}>
+              <input
+                type="date"
+                className="ts-input"
+                required
+                min="2000-01-01"
+                aria-label="Holiday date"
+                value={newHoliday.date}
+                onChange={(e) => setNewHoliday((h) => ({ ...h, date: e.target.value }))}
+              />
+              <input
+                type="text"
+                className="ts-input"
+                required
+                aria-label="Holiday name"
+                placeholder="Holiday name"
+                value={newHoliday.name}
+                onChange={(e) => setNewHoliday((h) => ({ ...h, name: e.target.value }))}
+              />
+              <button type="submit" className="ts-btn">Add holiday</button>
+            </form>
+            {holidayList.length === 0 ? (
+              <p className="ts-empty">No holidays yet. Dates you add here fill in as 0 hours.</p>
+            ) : (
+              <ul className="ts-list">
+                {holidayList.map(([date, name]) => (
+                  <li key={date}>
+                    <div>
+                      <strong>{name}</strong>
+                      <span>{parseYMDLocal(date).toLocaleDateString('en-GB', { weekday: 'short' })}, {formatDay(date, true)}</span>
+                    </div>
+                    <button type="button" className="ts-x" aria-label={`Remove ${name}`} title="Remove" onClick={() => removeHoliday(date)}>×</button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          {/* ---------- Monthly summary ---------- */}
+          <section className="ts-card wide" data-testid="monthly">
+            <div className="ts-head">
+              <h2>Monthly summary</h2>
+              <div className="ts-month">
+                <button type="button" className="ts-btn icon" aria-label="Previous month" onClick={() => setMonth(shiftMonth(month, -1))}>‹</button>
+                <strong>{parseYMDLocal(`${month}-01`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}</strong>
+                <button type="button" className="ts-btn icon" aria-label="Next month" onClick={() => setMonth(shiftMonth(month, 1))}>›</button>
               </div>
             </div>
-          )}
-          {Object.keys(holidays).length === 0 ? (
-            <p style={{ color: '#555', margin: 0 }}>No holidays yet. Dates you add here fill in as 0 hours.</p>
-          ) : (
-            <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-              {Object.entries(holidays).sort(([a], [b]) => a.localeCompare(b)).map(([date, name]) => (
-                <li key={date} style={{ ...row, justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #e5e5e5' }}>
-                  <span>{formatDay(date, true)} · {name}</span>
-                  <button type="button" aria-label={`Remove ${name}`} onClick={() => removeHoliday(date)} style={{ ...button, padding: '5px 10px', fontSize: 13 }}>Remove</button>
-                </li>
+
+            <div className="ts-stats">
+              {[
+                ['Total hours', summary.totals.hours],
+                ['Days worked', summary.totals.worked],
+                ['Leave days', summary.totals.leave],
+                ['Holidays', summary.totals.holidays],
+                ['Days not saved', summary.totals.missing],
+              ].map(([label, value]) => (
+                <div key={label} data-testid={`stat-${label}`}><b>{fmtHours(value)}</b><span>{label}</span></div>
               ))}
-            </ul>
-          )}
-        </div>
+            </div>
+
+            <div className="ts-scroll">
+              <table className="ts-table">
+                <thead>
+                  <tr>
+                    <th>Week of</th>
+                    {WEEKDAYS.map((w) => <th key={w}>{w}</th>)}
+                    <th>Hours</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {summary.rows.map((r) => (
+                    <tr key={r.key}>
+                      <td><button type="button" className="ts-link" onClick={() => openWeek(r.key)}>{formatDay(r.key)}</button></td>
+                      {r.cells.map((c, i) => {
+                        if (!c) return <td key={i} />;
+                        if (!c.day) return <td key={i} className="ts-none">–</td>;
+                        const { type, hours } = c.day;
+                        if (type === 'work') return <td key={i}>{fmtHours(hours)}</td>;
+                        return (
+                          <td key={i}>
+                            <span className={`ts-tag ${type}`} title={type === 'holiday' ? holidays[c.date] : DAY_TYPES[type].label}>
+                              {type === 'half' ? fmtHours(hours) : DAY_TYPES[type].label}
+                            </span>
+                          </td>
+                        );
+                      })}
+                      <td><strong>{r.rec ? fmtHours(r.hours) : '–'}</strong></td>
+                      <td className={r.rec ? undefined : 'ts-none'}>{r.rec ? (r.rec.exported ? 'Exported' : 'Saved') : 'Not saved'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="ts-foot">
+              <div>
+                <button type="button" className="ts-btn" onClick={downloadMonthCsv}>Download month (CSV)</button>
+                <button type="button" className="ts-btn" onClick={downloadBackup}>Backup all data</button>
+                <button type="button" className="ts-btn" onClick={() => restoreInput.current?.click()}>Restore backup</button>
+                <input ref={restoreInput} type="file" accept=".json,application/json" onChange={restoreBackup} aria-label="Backup file" style={{ display: 'none' }} />
+              </div>
+              <p>Saved only in this browser. Back up regularly.</p>
+            </div>
+          </section>
+        </main>
       </fieldset>
-    </main>
+
+      <div role="status">
+        {message && (
+          <div className={`ts-toast ${message.kind}`}>
+            <p>{message.text}</p>
+            <button type="button" aria-label="Close message" onClick={() => setMessage(null)}>×</button>
+          </div>
+        )}
+      </div>
+
+      {/* ---------- Holiday PDF preview ---------- */}
+      <dialog ref={pdfDialog} className="ts-dialog" aria-labelledby="pdf-title" data-testid="pdf-preview" onClose={() => setPdfRows(null)}>
+        {pdfRows && (
+          <>
+            <header>
+              <h2 id="pdf-title">Found {pdfRows.length} {pdfRows.length === 1 ? 'date' : 'dates'} in the PDF</h2>
+              <p>Check the dates, untick any you do not get, then add them.</p>
+            </header>
+            <div className="ts-dialog-rows">
+              {pdfRows.map((h, i) => (
+                <div key={i} className="ts-pdf-row">
+                  <input type="checkbox" aria-label={`Include ${h.name}`} checked={h.selected} onChange={(e) => editPdfRow(i, { selected: e.target.checked })} />
+                  <input type="date" className="ts-input" aria-label={`Date ${i + 1}`} value={h.date} onChange={(e) => editPdfRow(i, { date: e.target.value })} />
+                  <span>{h.date ? parseYMDLocal(h.date).toLocaleDateString('en-GB', { weekday: 'short' }) : ''}</span>
+                  <input type="text" className="ts-input" aria-label={`Name ${i + 1}`} value={h.name} onChange={(e) => editPdfRow(i, { name: e.target.value })} />
+                </div>
+              ))}
+            </div>
+            <footer>
+              {pdfError && <p className="ts-error" role="alert">{pdfError}</p>}
+              <button type="button" className="ts-btn" onClick={() => setPdfRows(null)}>Cancel</button>
+              <button type="button" className="ts-btn primary" disabled={pdfSelected.length === 0} onClick={addPdfHolidays}>
+                Add {pdfSelected.length} {pdfSelected.length === 1 ? 'holiday' : 'holidays'}
+              </button>
+            </footer>
+          </>
+        )}
+      </dialog>
+    </div>
   );
 }
