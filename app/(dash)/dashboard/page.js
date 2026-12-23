@@ -2,7 +2,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
 
-const apiUrl = process.env.NEXT_PUBLIC_API_URL;
+const apiUrl = (process.env.NEXT_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
+// PDF reader, loaded only when a holiday PDF is imported. The PDF itself never leaves the browser.
+const PDFJS_URL = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build';
 
 // -------- browser storage keys --------
 const PROFILE_KEY = 'ts_profile_v1';
@@ -143,6 +145,170 @@ async function exportErrorText(e) {
   return e.message;
 }
 
+// -------- holiday PDF reader --------
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+const MON =
+  '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\b\\.?';
+const DAY = '(\\d{1,2})(?:st|nd|rd|th)?';
+const JOIN = '(?:\\s*(-|–|to|&|and)\\s*' + DAY + '(?!\\d))?'; // "14-15 January", "24 & 25 Dec"
+const WEEKDAY = '(?:mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)';
+const NAMED_DAY = '(?<!\\b(?:good|easter|ash|maundy|holy|black|cyber|whit|palm|shrove)\\s)'; // keep "Good Friday"
+
+const RE_ISO = '\\b(20\\d{2})[-/.](\\d{1,2})[-/.](\\d{1,2})\\b';
+const RE_NUM = '\\b(\\d{1,2})[-/.](\\d{1,2})[-/.](20\\d{2}|\\d{2})\\b';
+const RE_DMY = '\\b' + DAY + JOIN + '[\\s\\-./,]*(?:of\\s+)?' + MON + "(?:[\\s\\-./,'’]*(20\\d{2})\\b|[-/'’](\\d{2})\\b)?";
+const RE_MDY = '\\b' + MON + '[\\s\\-]*' + DAY + '(?!\\d)' + JOIN + "(?:[\\s\\-,'’]*(20\\d{2})\\b)?";
+
+const MARK = '\u0001';
+const pad = (n) => String(n).padStart(2, '0');
+
+function makeYMD(y, m, d) {
+  const dt = new Date(y, m - 1, d);
+  return dt.getMonth() === m - 1 && dt.getDate() === d ? `${y}-${pad(m)}-${pad(d)}` : null;
+}
+const weekdayOf = (ymd) => {
+  const [y, m, d] = ymd.split('-').map(Number);
+  return new Date(y, m - 1, d).getDay();
+};
+
+function scanLine(line, year, monthFirstText, monthFirstNum) {
+  const found = []; // { dates, start, end, hasYear }
+  let rest = line;
+  const take = (re, build) => {
+    rest = rest.replace(new RegExp(re, 'gi'), (...args) => {
+      const text = args[0];
+      const start = args.find((a) => typeof a === 'number');
+      const hit = build(args);
+      if (!hit || hit.dates.length === 0) return text;
+      found.push({ ...hit, start, end: start + text.length });
+      return MARK.repeat(text.length);
+    });
+  };
+  const named = (day, join, day2, mon, y4, y2) => {
+    const y = y4 ? Number(y4) : y2 ? 2000 + Number(y2) : year;
+    const m = MONTHS.indexOf(mon.slice(0, 3).toLowerCase()) + 1;
+    const a = Number(day);
+    const b = day2 ? Number(day2) : a;
+    const list = [];
+    if (day2 && /^(-|–|to)$/i.test(join) && b > a && b - a <= 10) for (let d = a; d <= b; d++) list.push(d);
+    else list.push(...new Set([a, b]));
+    return { dates: list.map((d) => makeYMD(y, m, d)).filter(Boolean), hasYear: Boolean(y4 || y2) };
+  };
+  take(RE_ISO, (a) => ({ dates: [makeYMD(+a[1], +a[2], +a[3])].filter(Boolean), hasYear: true }));
+  take(RE_NUM, (a) => {
+    const y = a[3].length === 2 ? 2000 + Number(a[3]) : Number(a[3]);
+    const [m, d] = monthFirstNum ? [+a[1], +a[2]] : [+a[2], +a[1]];
+    return { dates: [makeYMD(y, m, d)].filter(Boolean), hasYear: true };
+  });
+  const dmy = () => take(RE_DMY, (a) => named(a[1], a[2], a[3], a[4], a[5], a[6]));
+  const mdy = () => take(RE_MDY, (a) => named(a[2], a[3], a[4], a[1], a[5]));
+  if (monthFirstText) { mdy(); dmy(); } else { dmy(); mdy(); }
+  return { found: found.sort((x, y) => x.start - y.start), rest };
+}
+
+function cleanName(text) {
+  return text
+    .replace(new RegExp(MARK + '+', 'g'), MARK)
+    // a weekday next to the date is a "Day" column, not part of the name
+    .replace(new RegExp(`${MARK}[\\s,()\\-–|]*${WEEKDAY}\\b\\)?`, 'i'), MARK)
+    .replace(new RegExp(`${NAMED_DAY}\\b${WEEKDAY}[\\s,()\\-–|]*${MARK}`, 'i'), MARK)
+    .replace(new RegExp(MARK, 'g'), ' ')
+    .replace(new RegExp(`${NAMED_DAY}\\b${WEEKDAY}\\s*$`, 'i'), '')
+    .replace(/^\s*\d{1,3}[.)]?(?=\s|$)/, '') // serial number
+    .replace(/^[\s\-–—:|,.*•()]+|[\s\-–—:|,*•(]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function parseWith(lines, year, monthFirstText, monthFirstNum) {
+  const out = [];
+  let score = 0;
+  let optional = false;
+  lines.forEach((line, i) => {
+    const { found, rest } = scanLine(line, year, monthFirstText, monthFirstNum);
+    if (found.length === 0) {
+      if (/optional|restricted|floating/i.test(line)) optional = true;
+      else if (/\b(mandatory|fixed|public|national|company|general|paid|declared)\b.*holiday/i.test(line)) optional = false;
+      return;
+    }
+    if (/\b(updated|issued|effective|published|version|revised|printed|dated|page)\b/i.test(line)) return;
+    const wd = line.match(new RegExp(`\\b${WEEKDAY}\\b`, 'gi'))?.map((w) => DAYS.indexOf(w.slice(0, 3).toLowerCase())) ?? [];
+    found.forEach((f, n) => {
+      if (f.hasYear) score += 1;
+      if (wd.length) score += f.dates.some((d) => wd.includes(weekdayOf(d))) ? 3 : -3;
+      let name;
+      if (found.length === 1) name = cleanName(rest);
+      else {
+        // several dates on one line: the name normally follows its own date
+        const after = cleanName(MARK + rest.slice(f.end, found[n + 1]?.start ?? rest.length));
+        name = after || cleanName(rest.slice(n ? found[n - 1].end : 0, f.start) + MARK);
+      }
+      if (!name && lines[i + 1] && scanLine(lines[i + 1], year, monthFirstText, monthFirstNum).found.length === 0) {
+        name = cleanName(lines[i + 1]);
+      }
+      f.dates.forEach((date) =>
+        out.push({ date, name: name || 'Holiday', selected: !(optional || /\b(optional|restricted|floating)\b/i.test(line)) })
+      );
+    });
+  });
+  return { out, score };
+}
+
+// lines of text -> [{ date, name, selected }]
+function parseHolidayLines(lines, fileName = '', fallbackYear = new Date().getFullYear()) {
+  const years = (`${lines.join(' ')} `.match(/\b20\d{2}\b/g) || []).concat(fileName.match(/20\d{2}/g) || []);
+  const count = {};
+  years.forEach((y) => { count[y] = (count[y] || 0) + 1; });
+  const year = Number(Object.keys(count).sort((a, b) => count[b] - count[a] || b - a)[0] || fallbackYear);
+
+  // Try each date order; year and weekday columns decide which one is right. Day-first wins a tie.
+  let best = null;
+  [[false, false], [true, false], [false, true], [true, true]].forEach(([t, n]) => {
+    const r = parseWith(lines, year, t, n);
+    if (!best || r.score > best.score || (r.score === best.score && r.out.length > best.out.length)) best = r;
+  });
+
+  const byDate = new Map();
+  best.out.forEach((h) => {
+    const prev = byDate.get(h.date);
+    if (!prev) byDate.set(h.date, { ...h });
+    else {
+      if (!prev.name.toLowerCase().includes(h.name.toLowerCase())) prev.name += ` / ${h.name}`;
+      prev.selected = prev.selected || h.selected;
+    }
+  });
+  return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+}
+
+async function readHolidayPdf(file) {
+  const pdfjs = await import(/* webpackIgnore: true */ `${PDFJS_URL}/pdf.min.mjs`);
+  pdfjs.GlobalWorkerOptions.workerSrc = `${PDFJS_URL}/pdf.worker.min.mjs`;
+  const task = pdfjs.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false });
+  try {
+    const doc = await task.promise;
+    const lines = [];
+    for (let p = 1; p <= doc.numPages; p++) {
+      const { items } = await (await doc.getPage(p)).getTextContent();
+      const rows = [];
+      items.filter((it) => it.str?.trim()).forEach((it) => {
+        const [x, y] = [it.transform[4], it.transform[5]];
+        const row = rows.find((r) => Math.abs(r.y - y) <= 3);
+        if (row) row.items.push({ x, end: x + it.width, s: it.str });
+        else rows.push({ y, items: [{ x, end: x + it.width, s: it.str }] });
+      });
+      rows.sort((a, b) => b.y - a.y).forEach((r) => {
+        r.items.sort((a, b) => a.x - b.x);
+        // pieces that touch belong to one word ("1" + "st")
+        lines.push(r.items.reduce((t, it, i) => t + (i && it.x - r.items[i - 1].end > 1 ? ' ' : '') + it.s, '').replace(/\s+/g, ' ').trim());
+      });
+    }
+    return { hasText: lines.length > 0, holidays: parseHolidayLines(lines, file.name) };
+  } finally {
+    task.destroy();
+  }
+}
+
 // -------- styles --------
 const card = {
   background: '#fff',
@@ -198,6 +364,9 @@ export default function Dashboard() {
   const [month, setMonth] = useState('');
   const [newHoliday, setNewHoliday] = useState({ date: '', name: '' });
   const restoreInput = useRef(null);
+  const pdfInput = useRef(null);
+  const [pdfRows, setPdfRows] = useState(null); // holidays found in a PDF, waiting to be added
+  const [holidayMessage, setHolidayMessage] = useState(null);
 
   const weekEnd = days[4]?.work_date ?? '';
   const total = sumHours(days);
@@ -221,6 +390,7 @@ export default function Dashboard() {
     setDays(wks[monday]?.days ?? buildDays(monday, hol));
     setMonth(dateToYMD(new Date()).slice(0, 7));
     setHydrated(true);
+    fetch(`${apiUrl}/healthz`).catch(() => {}); // wakes the backend early so the export is quicker
   }, []);
 
   useEffect(() => {
@@ -254,6 +424,12 @@ export default function Dashboard() {
     setDays((prev) => prev.map((d, idx) => (idx === i ? { ...d, ...patch } : d)));
     setDirty(true);
     setMessage(null);
+  };
+
+  // Hours can be typed on any day. Working on a leave day or holiday turns it into a Work day.
+  const changeHours = (i, value) => {
+    const off = days[i].type === 'leave' || days[i].type === 'holiday';
+    updateDay(i, off && Number(value) > 0 ? { hours: value, type: 'work' } : { hours: value });
   };
 
   // -------- saving --------
@@ -351,6 +527,49 @@ export default function Dashboard() {
     const next = { ...holidays };
     delete next[date];
     if (storeHolidays(next)) retypeOpenDay(date, 'holiday', 'work');
+  };
+
+  // -------- holiday PDF import --------
+  const importPdf = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setPdfRows(null);
+    setHolidayMessage({ kind: 'ok', text: 'Reading the PDF…' });
+    try {
+      const { hasText, holidays: rows } = await readHolidayPdf(file);
+      if (rows.length === 0) {
+        return setHolidayMessage({
+          kind: 'error',
+          text: hasText
+            ? 'No holiday dates were found in this PDF. Please add them by hand.'
+            : 'This PDF is a scanned image, so its text cannot be read. Please add the holidays by hand.',
+        });
+      }
+      setHolidayMessage(null);
+      setPdfRows(rows);
+    } catch (err) {
+      console.error(err);
+      setHolidayMessage({
+        kind: 'error',
+        text: err?.name === 'PasswordException' ? 'This PDF is password protected.' : 'This PDF could not be read.',
+      });
+    }
+  };
+  const editPdfRow = (i, patch) => setPdfRows((rows) => rows.map((h, idx) => (idx === i ? { ...h, ...patch } : h)));
+  const pdfSelected = (pdfRows ?? []).filter((h) => h.selected);
+  const addPdfHolidays = () => {
+    if (pdfSelected.some((h) => !h.date || Number(h.date.slice(0, 4)) < 2000 || !h.name.trim())) {
+      return setHolidayMessage({ kind: 'error', text: 'Every selected holiday needs a date and a name.' });
+    }
+    const added = Object.fromEntries(pdfSelected.map((h) => [h.date, h.name.trim()]));
+    if (!storeHolidays({ ...holidays, ...added })) return;
+    if (days.some((d) => d.type === 'work' && added[d.work_date])) {
+      setDays((prev) => prev.map((d) => (d.type === 'work' && added[d.work_date] ? makeDay(d.work_date, 'holiday') : d)));
+      if (savedWeek) setDirty(true);
+    }
+    setPdfRows(null);
+    setHolidayMessage({ kind: 'ok', text: `${Object.keys(added).length} holidays added. Those days now fill in as 0 hours.` });
   };
 
   // -------- monthly summary: each day counts in its own month --------
@@ -536,9 +755,9 @@ export default function Dashboard() {
                   max="24"
                   aria-label={`Hours for ${WEEKDAYS[i]}`}
                   value={d.hours}
-                  disabled={d.type === 'leave' || d.type === 'holiday'}
-                  onChange={(e) => updateDay(i, { hours: e.target.value })}
-                  style={{ ...input, width: 70, textAlign: 'center', ...(d.type === 'leave' || d.type === 'holiday' ? { background: '#f1f1f1' } : {}) }}
+                  onChange={(e) => changeHours(i, e.target.value)}
+                  onFocus={(e) => e.target.select()}
+                  style={{ ...input, width: 70, textAlign: 'center' }}
                 />
               </div>
             ))}
@@ -673,7 +892,36 @@ export default function Dashboard() {
               style={{ ...input, flex: '1 1 180px' }}
             />
             <button type="submit" style={button}>Add holiday</button>
+            <button type="button" onClick={() => pdfInput.current?.click()} style={primary}>Import PDF</button>
+            <input ref={pdfInput} type="file" accept=".pdf,application/pdf" onChange={importPdf} aria-label="Holiday PDF" style={{ display: 'none' }} />
           </form>
+          <div role="status">
+            {holidayMessage && (
+              <p style={{ margin: '0 0 12px', padding: '10px 12px', borderRadius: 4, ...(holidayMessage.kind === 'ok' ? TYPE_COLORS.holiday : TYPE_COLORS.leave) }}>
+                {holidayMessage.text}
+              </p>
+            )}
+          </div>
+          {pdfRows && (
+            <div data-testid="pdf-preview" style={{ background: '#f4f6f8', borderRadius: 6, padding: 14, marginBottom: 14 }}>
+              <strong>Found {pdfRows.length} dates in the PDF</strong>
+              <p style={{ fontSize: 13, color: '#555', margin: '4px 0 10px' }}>Check the dates, untick any you do not get, then add them.</p>
+              {pdfRows.map((h, i) => (
+                <div key={i} style={{ ...row, flexWrap: 'nowrap', marginBottom: 6 }}>
+                  <input type="checkbox" aria-label={`Include ${h.name}`} checked={h.selected} onChange={(e) => editPdfRow(i, { selected: e.target.checked })} />
+                  <input type="date" aria-label={`Date ${i + 1}`} value={h.date} onChange={(e) => editPdfRow(i, { date: e.target.value })} style={{ ...input, padding: '6px 8px' }} />
+                  <span style={{ width: 34, fontSize: 13, color: '#555' }}>
+                    {h.date ? parseYMDLocal(h.date).toLocaleDateString('en-GB', { weekday: 'short' }) : ''}
+                  </span>
+                  <input type="text" aria-label={`Name ${i + 1}`} value={h.name} onChange={(e) => editPdfRow(i, { name: e.target.value })} style={{ ...input, padding: '6px 8px', flex: '1 1 0', minWidth: 0 }} />
+                </div>
+              ))}
+              <div style={{ ...row, marginTop: 12 }}>
+                <button type="button" disabled={pdfSelected.length === 0} onClick={addPdfHolidays} style={primary}>Add {pdfSelected.length} holidays</button>
+                <button type="button" onClick={() => setPdfRows(null)} style={button}>Cancel</button>
+              </div>
+            </div>
+          )}
           {Object.keys(holidays).length === 0 ? (
             <p style={{ color: '#555', margin: 0 }}>No holidays yet. Dates you add here fill in as 0 hours.</p>
           ) : (
