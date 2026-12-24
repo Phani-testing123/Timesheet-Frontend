@@ -80,6 +80,22 @@ function buildDays(monday, holidays) {
 const sumHours = (days) => days.reduce((t, d) => t + (Number(d.hours) || 0), 0);
 const fmtHours = (n) => String(Math.round(n * 100) / 100);
 
+// -------- greeting --------
+// Always about the current week, whichever week is open on screen
+function greetingFor(now, name, thisWeek, unsaved) {
+  const hour = now.getHours();
+  const hello = hour < 5 ? 'Hello' : hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+  const who = name.trim().replace(/\s+/g, ' ');
+  let text;
+  if (!who) text = 'Fill in your details once to get started.';
+  else if (unsaved) text = 'You have changes this week that are not saved yet.';
+  else if (thisWeek?.exported) text = "This week is exported. You're all set.";
+  else if (thisWeek) text = 'This week is saved. Export it when you are ready.';
+  else if (now.getDay() >= 1 && now.getDay() <= 3) text = 'Mark any leave as you go, and export at the end of the week.';
+  else text = 'This week is ready to check and export.';
+  return { title: who ? `${hello}, ${who}` : hello, text };
+}
+
 // -------- holiday and new year wishes --------
 // Matched against the holiday name in holidays.pdf. Change the messages and animations here.
 // Solemn days have no animation on purpose.
@@ -311,6 +327,128 @@ function leaveBalance(leave, weeks, year) {
   return { ...rec, autoCarry, carry, total, used, left: total - used };
 }
 const daysText = (n) => `${fmtHours(n)} ${n === 1 ? 'day' : 'days'}`;
+
+// -------- leave planner --------
+// Best breaks for a number of leave days: runs of leave that join up with holidays and weekends.
+function planBreaks(count, today, holidays, weeks) {
+  const last = Object.keys(holidays).sort().pop();
+  if (!last) return [];
+  const onLeave = new Set();
+  Object.values(weeks).forEach((w) => w.days.forEach((d) => { if (d.type === 'leave') onLeave.add(d.work_date); }));
+  const isWeekend = (d) => d.getDay() === 0 || d.getDay() === 6;
+  const kind = (d) => {
+    const ymd = dateToYMD(d);
+    if (isWeekend(d)) return 'weekend';
+    if (holidays[ymd] !== undefined) return 'holiday';
+    return onLeave.has(ymd) ? 'booked' : 'work';
+  };
+  const horizon = new Date(Number(last.slice(0, 4)), 11, 31);
+  const found = [];
+  for (let d = addDays(parseYMDLocal(today), 1); d <= horizon; d = addDays(d, 1)) {
+    if (kind(d) !== 'work') continue;
+    const leaveDays = [];
+    let end = d;
+    for (let x = d; leaveDays.length < count; x = addDays(x, 1)) {
+      if (kind(x) === 'work') leaveDays.push(dateToYMD(x));
+      end = x;
+    }
+    if (end > horizon) break;
+    let start = d;
+    while (kind(addDays(start, -1)) !== 'work') start = addDays(start, -1);
+    while (kind(addDays(end, 1)) !== 'work') end = addDays(end, 1);
+    const cells = [];
+    for (let x = start; x <= end; x = addDays(x, 1)) {
+      const ymd = dateToYMD(x);
+      cells.push({ date: ymd, kind: leaveDays.includes(ymd) ? 'leave' : kind(x), letter: 'SMTWTFS'[x.getDay()] });
+    }
+    const names = [...new Set(cells.filter((c) => c.kind === 'holiday').map((c) => holidays[c.date].replace(/\s*\(observed\)/i, '')))];
+    if (names.length) found.push({ start: cells[0].date, end: cells[cells.length - 1].date, leaveDays, cells, names });
+  }
+  // longest first, then soonest, without overlaps
+  found.sort((a, b) => b.cells.length - a.cells.length || a.start.localeCompare(b.start));
+  const picked = [];
+  found.forEach((f) => { if (!picked.some((p) => f.start <= p.end && f.end >= p.start)) picked.push(f); });
+  return picked.slice(0, 6);
+}
+
+// -------- year in review --------
+// Uses only days saved in this browser, up to today. Returns null when nothing is saved for the year.
+function reviewYear(weeks, year, today) {
+  const r = { year, hours: 0, worked: 0, leave: 0, holidays: 0, weeks: 0, overtime: 0, longest: null, months: Array(12).fill(0), rest: null };
+  const off = {};
+  Object.values(weeks).forEach((w) => {
+    const days = w.days.filter((d) => d.work_date.startsWith(year) && d.work_date <= today);
+    if (!days.length) return;
+    r.weeks += 1;
+    days.forEach((d) => {
+      r.hours += d.hours;
+      r.months[Number(d.work_date.slice(5, 7)) - 1] += d.hours;
+      if (d.hours > 0) r.worked += d.type === 'half' ? 0.5 : 1;
+      if (d.type === 'leave') r.leave += 1;
+      if (d.type === 'half') r.leave += 0.5;
+      if (d.type === 'holiday') r.holidays += 1;
+      if (d.type === 'leave' || d.type === 'holiday') off[d.work_date] = true;
+    });
+    const total = sumHours(days);
+    r.overtime += Math.max(0, total - 40);
+    if (!r.longest || total > r.longest.hours) r.longest = { monday: w.week_begin, hours: total };
+  });
+  if (!r.weeks) return null;
+  // longest break: leave and holidays joined by weekends
+  let start = null;
+  let hasDayOff = false;
+  for (let d = new Date(Number(year), 0, 1); dateToYMD(d) <= today && d.getFullYear() === Number(year); d = addDays(d, 1)) {
+    const ymd = dateToYMD(d);
+    if (off[ymd] || d.getDay() === 0 || d.getDay() === 6) {
+      start ??= ymd;
+      hasDayOff ||= Boolean(off[ymd]);
+      const length = Math.round((d - parseYMDLocal(start)) / 86400000) + 1;
+      if (hasDayOff && length > (r.rest?.days ?? 2)) r.rest = { from: start, to: ymd, days: length };
+    } else {
+      start = null;
+      hasDayOff = false;
+    }
+  }
+  return r;
+}
+const bigNumber = (n) => (Math.round(n * 10) / 10).toLocaleString('en-IN');
+
+// Draws the summary as a picture and downloads it
+function saveReviewPicture(r, name) {
+  const c = document.createElement('canvas');
+  c.width = 1080;
+  c.height = 1350;
+  const x = c.getContext('2d');
+  const font = getComputedStyle(document.querySelector('.ts')).fontFamily;
+  const text = (t, px, py, size, weight = 400, color = '#fff', maxWidth = 920) => {
+    x.font = `${weight} ${size}px ${font}`;
+    x.fillStyle = color;
+    x.fillText(t, px, py, maxWidth);
+  };
+  x.fillStyle = '#0b3d78';
+  x.fillRect(0, 0, 1080, 1350);
+  text(name, 80, 150, 44, 600, '#bcd7f2');
+  text(`My ${r.year}`, 80, 270, 120, 800);
+  text(bigNumber(r.hours), 80, 480, 170, 800, '#ffd15c');
+  text('hours', 80, 566, 44, 600, '#bcd7f2');
+  const top = Math.max(...r.months, 1);
+  r.months.forEach((m, i) => {
+    const h = Math.max(6, (m / top) * 210);
+    x.fillStyle = m ? '#ffd15c' : '#2c5f9b';
+    x.fillRect(80 + i * 77, 830 - h, 56, h);
+    text('JFMAMJJASOND'[i], 96 + i * 77, 875, 30, 600, '#bcd7f2');
+  });
+  [
+    [bigNumber(r.worked), 'days worked'], [bigNumber(r.overtime), 'overtime hours'], [bigNumber(r.leave), 'leave days'],
+    [bigNumber(r.holidays), 'holidays'], [bigNumber(r.longest.hours), 'hours in the longest week'], [r.rest ? bigNumber(r.rest.days) : '–', 'days in the longest break'],
+  ].forEach(([n, label], i) => {
+    const px = 80 + (i % 2) * 480;
+    const py = 1010 + Math.floor(i / 2) * 115;
+    text(n, px, py, 60, 800);
+    text(label, px, py + 38, 28, 400, '#bcd7f2', 440);
+  });
+  c.toBlob((blob) => blob && downloadBlob(blob, `My_${r.year}_in_review.png`), 'image/png');
+}
 
 // -------- storage helpers --------
 function readStore(key) {
@@ -621,6 +759,75 @@ const CSS = `
   .ts-total span { display: block; font-size: 13px; color: var(--muted); }
   .ts-total strong { font-size: 20px; font-variant-numeric: tabular-nums; }
 
+  .ts-hello { grid-column: 1 / -1; min-width: 0; }
+  .ts .ts-hello h2 { font-size: 26px; font-weight: 700; line-height: 1.25; letter-spacing: -0.015em; overflow-wrap: anywhere; }
+  .ts .ts-hello p { margin-top: 2px; font-size: 15px; color: var(--muted); }
+  .ts-hello.with-review { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; }
+  .ts-review-btn { background: #0b3d78 !important; border-color: #0b3d78 !important; color: #fff !important; min-height: 44px; padding: 0 18px; }
+  .ts-review-btn:hover { background: #082d59 !important; }
+  .ts-review-btn b { color: #ffd15c; }
+
+  .ts-plan-head p { color: var(--muted); margin-top: 3px; }
+  .ts-plan-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-weight: 600; }
+  .ts-plans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .ts-plan { display: flex; flex-direction: column; padding: 18px; border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+  .ts-plan h3 { margin: 0; font-size: 26px; font-weight: 800; letter-spacing: -0.015em; line-height: 1.15; }
+  .ts .ts-plan p { margin-top: 4px; color: var(--muted); }
+  .ts .ts-plan p.when { color: var(--ink); font-weight: 600; }
+  .ts-strip { display: flex; gap: 3px; margin: 16px 0; }
+  .ts-strip span { flex: 1 1 0; min-width: 0; padding: 6px 0; border-radius: 5px; text-align: center; font-size: 12px; line-height: 1.25; background: #e4e9ee; color: #45515e; }
+  .ts-strip b { display: block; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .ts-strip .holiday { background: #c5e9d0; color: #0f4c27; }
+  .ts-strip .leave { background: #f9d0cd; color: #7a1a13; }
+  .ts-strip .booked { background: #f9d0cd; color: #7a1a13; opacity: 0.65; }
+  .ts-plan .ts-btn { margin-top: auto; }
+  .ts .ts-plan p.short { margin-bottom: 12px; font-size: 13px; color: #8a4600; }
+  .ts-key { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 16px; font-size: 13px; color: var(--muted); }
+  .ts-key i { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border-radius: 3px; vertical-align: -1px; }
+  .ts-toast .ts-undo { width: auto; padding: 0 8px; font-size: 14px; font-weight: 700; text-decoration: underline; }
+
+  .ts-story { box-sizing: border-box; width: min(460px, 100vw); height: min(820px, 100dvh); max-width: none; max-height: none; padding: 0; border: 0; border-radius: 18px; overflow: hidden; color: #fff; background: #0b3d78; transition: background 0.5s; font: 16px/1.45 Inter, 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif; }
+  .ts-story::backdrop { background: rgb(10 18 30 / 0.82); }
+  .ts-story * { box-sizing: border-box; }
+  .ts-story p { margin: 0; }
+  .ts-story.s1 { background: #0a5c4c; }
+  .ts-story.s2 { background: #8a2f14; }
+  .ts-story.s3 { background: #5a2a82; }
+  .ts-story button { font: inherit; color: inherit; cursor: pointer; }
+  .ts-story button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  .ts-story-progress { position: absolute; z-index: 3; top: 16px; left: 20px; right: 20px; display: flex; gap: 5px; }
+  .ts-story-progress span { flex: 1; height: 4px; border-radius: 2px; overflow: hidden; background: rgb(255 255 255 / 0.3); }
+  .ts-story-progress i { display: block; width: 0; height: 100%; background: #fff; }
+  .ts-story-progress .done i { width: 100%; }
+  .ts-story-progress .now i { animation: ts-progress 6s linear forwards; }
+  @keyframes ts-progress { to { width: 100%; } }
+  .ts-story-close { position: absolute; z-index: 3; top: 28px; right: 14px; width: 44px; height: 44px; border: 0; border-radius: 50%; background: transparent; font-size: 28px !important; line-height: 1; }
+  .ts-story-close:hover, .ts-story-nav:hover { background: rgb(255 255 255 / 0.15); }
+  .ts-story-nav { position: absolute; z-index: 2; bottom: 20px; width: 52px; height: 52px; border: 0; border-radius: 50%; background: transparent; font-size: 34px !important; line-height: 1; }
+  .ts-story-nav.prev { left: 14px; }
+  .ts-story-nav.next { right: 14px; }
+  .ts-story-body { height: 100%; display: flex; flex-direction: column; justify-content: center; padding: 84px 32px 84px; }
+  .ts-story-body > * { animation: ts-rise 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+  .ts-story-body > :nth-child(2) { animation-delay: 0.12s; }
+  .ts-story-body > :nth-child(n + 3) { animation-delay: 0.26s; }
+  @keyframes ts-rise { from { transform: translateY(26px); opacity: 0; } }
+  .ts-story-small { font-size: 22px; font-weight: 600; }
+  .ts-story-huge { font-size: clamp(88px, 30vw, 132px); font-weight: 800; line-height: 1.05; letter-spacing: -0.03em; color: #ffd15c; font-variant-numeric: tabular-nums; }
+  .ts-story-title { font-size: 52px; font-weight: 800; line-height: 1.1; letter-spacing: -0.02em; }
+  .ts-story-text { margin-top: 12px !important; font-size: 21px; }
+  .ts-bars { display: flex; gap: 6px; height: 150px; margin-top: 32px; }
+  .ts-bars div { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; text-align: center; font-size: 13px; }
+  .ts-bars i { flex: none; display: block; border-radius: 4px 4px 0 0; background: rgb(255 255 255 / 0.45); transform-origin: bottom; animation: ts-grow 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+  .ts-bars i.best { background: #ffd15c; }
+  .ts-bars span { flex: none; margin-top: 5px; }
+  @keyframes ts-grow { from { transform: scaleY(0); } }
+  .ts-story-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 20px; margin-top: 22px; }
+  .ts-story-grid b { display: block; font-size: 32px; font-weight: 800; line-height: 1.15; color: #ffd15c; font-variant-numeric: tabular-nums; }
+  .ts-story-grid span { font-size: 14px; }
+  .ts-story.s4 .ts-bars { height: 110px; margin-top: 22px; }
+  .ts-story-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
+  .ts-story-actions button { min-height: 46px; padding: 0 20px; border: 1px solid #fff; border-radius: 8px; background: transparent; font-weight: 700; }
+  .ts-story-actions button:first-child { background: #fff; color: #0b3d78; }
   .ts-wish { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; padding: 14px 16px 14px 20px; border-radius: 10px; background: #fff3d6; color: #4a3500; animation: ts-wish-in 0.4s ease-out; }
   .ts-wish-icon { flex: none; padding: 4px; border: 0; border-radius: 8px; background: transparent; font-size: 28px !important; line-height: 1; }
   button.ts-wish-icon { cursor: pointer; }
@@ -685,12 +892,18 @@ const CSS = `
 
   @media (max-width: 960px) {
     .ts-main { grid-template-columns: minmax(0, 1fr); }
+    .ts-plans { grid-template-columns: minmax(0, 1fr); }
     .ts-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .ts-list { flex: none; min-height: 0; max-height: 320px; }
   }
   @media (max-width: 640px) {
     .ts-wrap { padding: 0 12px; }
     .ts-right { gap: 12px; }
+    .ts-story { width: 100vw; height: 100dvh; border-radius: 0; }
+    .ts-plan-pick, .ts-plan-pick .ts-seg { width: 100%; }
+    .ts-review-btn { width: 100%; }
+    .ts .ts-hello h2 { font-size: 22px; }
+    .ts-hello { padding: 4px 4px 2px; }
     .ts-main { gap: 12px; padding-top: 12px; padding-bottom: 96px; }
     .ts-card { padding: 18px 16px; }
     .ts-fields:not(.two) { grid-template-columns: minmax(0, 1fr); }
@@ -712,8 +925,87 @@ const CSS = `
     .ts-table { min-width: 560px; }
     .ts-toast { top: 64px; right: 12px; left: 12px; max-width: none; }
   }
-  @media (prefers-reduced-motion: reduce) { .ts * { transition: none !important; animation: none !important; } }
+  @media (prefers-reduced-motion: reduce) { .ts-story, .ts-story * { transition: none !important; animation: none !important; } .ts * { transition: none !important; animation: none !important; } }
 `;
+
+// Full-screen story: moves on by itself, tap or arrow keys to go back and forward
+function YearReview({ data, name, onClose }) {
+  const [slide, setSlide] = useState(0);
+  const box = useRef(null);
+  const LAST = 4;
+  const go = (n) => setSlide((s) => Math.min(LAST, Math.max(0, s + n)));
+  useEffect(() => { box.current?.showModal(); }, []);
+  const onKeyDown = (e) => {
+    if (e.key === 'ArrowRight') go(1);
+    if (e.key === 'ArrowLeft') go(-1);
+  };
+  const top = Math.max(...data.months, 1);
+  const best = data.months.indexOf(Math.max(...data.months));
+  const monthName = new Date(2026, best, 1).toLocaleDateString('en-GB', { month: 'long' });
+  const bars = (
+    <div className="ts-bars" role="img" aria-label={`Hours by month, highest in ${monthName}`}>
+      {data.months.map((m, i) => (
+        <div key={i}><i style={{ height: `calc((100% - 24px) * ${Math.max(0.03, m / top).toFixed(3)})`, animationDelay: `${i * 0.05}s` }} className={i === best ? 'best' : undefined} /><span>{'JFMAMJJASOND'[i]}</span></div>
+      ))}
+    </div>
+  );
+  const slides = [
+    <>
+      <p className="ts-story-small">{name || 'Your year'}</p>
+      <p className="ts-story-huge">{data.year}</p>
+      <p className="ts-story-text">Here is your year at work, from the {data.weeks === 1 ? 'one week' : `${data.weeks} weeks`} saved in this browser.</p>
+    </>,
+    <>
+      <p className="ts-story-small">You worked</p>
+      <p className="ts-story-huge">{bigNumber(data.hours)}</p>
+      <p className="ts-story-text">hours over {bigNumber(data.worked)} days. {monthName} was your busiest month.</p>
+      {bars}
+    </>,
+    <>
+      <p className="ts-story-small">Your longest week</p>
+      <p className="ts-story-huge">{bigNumber(data.longest.hours)}</p>
+      <p className="ts-story-text">hours, in the week of {formatDay(data.longest.monday)}. {data.overtime > 0 ? `You did ${bigNumber(data.overtime)} hours of overtime in total.` : 'No week went over 40 hours.'}</p>
+    </>,
+    <>
+      <p className="ts-story-small">Time off</p>
+      <p className="ts-story-huge">{bigNumber(data.leave + data.holidays)}</p>
+      <p className="ts-story-text">
+        days: {bigNumber(data.leave)} leave and {bigNumber(data.holidays)} {data.holidays === 1 ? 'holiday' : 'holidays'}.
+        {data.rest && ` Your longest break was ${data.rest.days} days, ${formatDay(data.rest.from)} to ${formatDay(data.rest.to)}.`}
+      </p>
+    </>,
+    <>
+      <p className="ts-story-small">{name}</p>
+      <p className="ts-story-title">My {data.year}</p>
+      <div className="ts-story-grid">
+        {[
+          [data.hours, 'hours'], [data.worked, 'days worked'], [data.overtime, 'overtime hours'], [data.leave, 'leave days'],
+          [data.longest.hours, 'longest week, hours'], [data.rest?.days ?? 0, 'longest break, days'],
+        ].map(([n, label]) => <div key={label}><b>{bigNumber(n)}</b><span>{label}</span></div>)}
+      </div>
+      {bars}
+      <div className="ts-story-actions">
+        <button type="button" onClick={() => saveReviewPicture(data, name)}>Save as picture</button>
+        <button type="button" onClick={() => setSlide(0)}>Play again</button>
+      </div>
+    </>,
+  ];
+  return (
+    <dialog ref={box} className={`ts-story s${slide}`} aria-label={`Your ${data.year} in review`} data-testid="story" onClose={onClose} onKeyDown={onKeyDown}>
+      <div className="ts-story-progress" aria-hidden="true">
+        {slides.map((_, i) => (
+          <span key={i} className={i < slide ? 'done' : i === slide ? 'now' : ''}>
+            <i onAnimationEnd={() => i === slide && slide < LAST && go(1)} />
+          </span>
+        ))}
+      </div>
+      <button type="button" className="ts-story-close" aria-label="Close review" onClick={() => box.current?.close()}>×</button>
+      <div className="ts-story-body" key={slide} aria-live="polite">{slides[slide]}</div>
+      {slide > 0 && <button type="button" className="ts-story-nav prev" aria-label="Previous" onClick={() => go(-1)}>‹</button>}
+      {slide < LAST && <button type="button" className="ts-story-nav next" aria-label="Next" onClick={() => go(1)}>›</button>}
+    </dialog>
+  );
+}
 
 export default function Timesheet() {
   const [hydrated, setHydrated] = useState(false);
@@ -737,6 +1029,9 @@ export default function Timesheet() {
   const [leaveForm, setLeaveForm] = useState(null); // values while the leave window is open
   const [addLeave, setAddLeave] = useState('');
   const leaveDialog = useRef(null);
+  const [planDays, setPlanDays] = useState(4); // leave days to use in the planner
+  const [morePlans, setMorePlans] = useState(false);
+  const [showReview, setShowReview] = useState(false);
   const typing = useRef(false);
 
   const [month, setMonth] = useState('');
@@ -787,7 +1082,7 @@ export default function Timesheet() {
   // success messages close by themselves, errors stay until closed
   useEffect(() => {
     if (message?.kind !== 'ok') return;
-    const t = setTimeout(() => setMessage(null), 5000);
+    const t = setTimeout(() => setMessage(null), message.undo ? 10000 : 5000);
     return () => clearTimeout(t);
   }, [message]);
 
@@ -923,6 +1218,37 @@ export default function Timesheet() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing]);
 
+  // -------- leave planner --------
+  const plans = useMemo(
+    () => (hydrated ? planBreaks(planDays, dateToYMD(new Date()), holidays, weeks) : []),
+    [hydrated, planDays, holidays, weeks]
+  );
+  const storeWeeks = (next) => {
+    if (!writeStore(WEEKS_KEY, next)) {
+      setMessage({ kind: 'error', text: 'Could not save. Browser storage is full or blocked.' });
+      return false;
+    }
+    setWeeks(next);
+    setDays(next[weekBegin]?.days ?? buildDays(weekBegin, holidays));
+    setDirty(false);
+    return true;
+  };
+  const markPlan = (plan) => {
+    if (dirty) return setMessage({ kind: 'error', text: 'Please save the open week first, so its changes are not lost.' });
+    const next = { ...weeks };
+    plan.leaveDays.forEach((date) => {
+      const monday = dateToYMD(mondayOf(parseYMDLocal(date)));
+      const week = next[monday] ?? { week_begin: monday, week_end: dateToYMD(addDays(parseYMDLocal(monday), 4)), days: buildDays(monday, holidays) };
+      next[monday] = { ...week, exported: false, days: week.days.map((d) => (d.work_date === date ? makeDay(date, 'leave') : d)) };
+    });
+    const undo = weeks;
+    if (storeWeeks(next)) setMessage({ kind: 'ok', text: `${daysText(plan.leaveDays.length)} marked as leave in your timesheet. Remember to apply for it as usual.`, undo });
+  };
+  const undoPlan = () => {
+    if (dirty) return setMessage({ kind: 'error', text: 'The open week has new changes, so this was not undone. You can change the days by hand.' });
+    if (storeWeeks(message.undo)) setMessage(null);
+  };
+
   // -------- leave --------
   const storeLeave = (year, record) => {
     const next = { ...leave, [year]: record };
@@ -1021,12 +1347,17 @@ export default function Timesheet() {
   // Holidays of one month: today's month, or the month of another week when it is opened
   const holidayMonth = (today >= weekBegin && today <= dateToYMD(addDays(parseYMDLocal(weekBegin), 6)) ? today : weekBegin).slice(0, 7);
   const holidayMonthName = parseYMDLocal(`${holidayMonth}-01`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+  const thisMonday = relativeMonday(0);
+  const greeting = greetingFor(new Date(), profile.employee_name, weeks[thisMonday], dirty && weekBegin === thisMonday);
   const wish = wishFor(today, holidays);
   const closeWish = () => {
     writeStore(WISH_KEY, { ...readStore(WISH_KEY), closed: wish.key });
     setPlaying(false);
     setClosedWish(wish.key);
   };
+  // Review: December for this year, January for the year that just ended
+  const reviewFor = today.slice(5, 7) === '12' ? today.slice(0, 4) : today.slice(5, 7) === '01' ? String(Number(today.slice(0, 4)) - 1) : null;
+  const review = reviewFor && reviewYear(weeks, reviewFor, today);
   const canPlay = Boolean(wish?.effect) && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   // Leave count includes the open week as it is on screen, so it changes as soon as Leave is clicked
   const leaveYear = holidayMonth.slice(0, 4);
@@ -1050,6 +1381,14 @@ export default function Timesheet() {
         </header>
 
         <main className="ts-wrap ts-main">
+          <section className={`ts-hello${review ? ' with-review' : ''}`}>
+            <div data-testid="greeting">
+              <h2>{greeting.title}</h2>
+              <p>{greeting.text}</p>
+            </div>
+            {review && <button type="button" className="ts-btn ts-review-btn" onClick={() => setShowReview(true)}>My <b>{reviewFor}</b> in review</button>}
+          </section>
+
           {wish && wish.key !== closedWish && (
             <section className="ts-wish" aria-label="Wishes" data-testid="wish">
               {canPlay ? (
@@ -1238,6 +1577,52 @@ export default function Timesheet() {
             </section>
           </div>
 
+          {/* ---------- Leave planner ---------- */}
+          {plans.length > 0 && (
+            <section className="ts-card wide" data-testid="planner">
+              <div className="ts-head">
+                <div className="ts-plan-head">
+                  <h2>Leave planner</h2>
+                  <p>The best days to take off, using company holidays and weekends.</p>
+                </div>
+                <div className="ts-plan-pick">
+                  <span id="plan-label">Leave days to use</span>
+                  <div className="ts-seg" role="group" aria-labelledby="plan-label">
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <button key={n} type="button" aria-pressed={planDays === n} onClick={() => setPlanDays(n)}>{n}</button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+              <div className="ts-plans">
+                {plans.slice(0, morePlans ? 6 : 3).map((p) => {
+                  const year = p.leaveDays[0].slice(0, 4);
+                  const bal = leaveBalance(leave, weeks, year);
+                  return (
+                    <div key={p.start} className="ts-plan" data-testid="plan">
+                      <h3>{p.cells.length} days off</h3>
+                      <p className="when">{formatDay(p.start)} to {formatDay(p.end, true)}</p>
+                      <p>{p.names.join(', ')}</p>
+                      <div className="ts-strip" role="img" aria-label={`Take leave on ${p.leaveDays.map((d) => formatDay(d)).join(', ')}`}>
+                        {p.cells.map((c) => <span key={c.date} className={c.kind}>{c.letter}<b>{Number(c.date.slice(8))}</b></span>)}
+                      </div>
+                      {bal && bal.left < p.leaveDays.length && <p className="short">You have {daysText(Math.max(0, bal.left))} left for {year} right now.</p>}
+                      <button type="button" className="ts-btn" onClick={() => markPlan(p)}>Mark {p.leaveDays.length === 1 ? 'this day' : `these ${p.leaveDays.length} days`} as leave</button>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="ts-foot">
+                <div className="ts-key" style={{ marginTop: 0 }}>
+                  <span><i style={{ background: '#f9d0cd' }} />Your leave</span>
+                  <span><i style={{ background: '#c5e9d0' }} />Holiday</span>
+                  <span><i style={{ background: '#e4e9ee' }} />Weekend</span>
+                </div>
+                {plans.length > 3 && <button type="button" className="ts-link" onClick={() => setMorePlans((v) => !v)}>{morePlans ? 'Show fewer' : 'Show more'}</button>}
+              </div>
+            </section>
+          )}
+
           {/* ---------- Monthly summary ---------- */}
           <section className="ts-card wide" data-testid="monthly">
             <div className="ts-head">
@@ -1306,6 +1691,8 @@ export default function Timesheet() {
         </main>
       </fieldset>
 
+      {showReview && review && <YearReview data={review} name={profile.employee_name.trim()} onClose={() => setShowReview(false)} />}
+
       <dialog ref={leaveDialog} className="ts-dialog" aria-labelledby="leave-title" onClose={() => setLeaveForm(null)}>
         {leaveForm && (
           <form onSubmit={(e) => submitLeaveForm(e, balance)}>
@@ -1344,6 +1731,7 @@ export default function Timesheet() {
         {message && (
           <div className={`ts-toast ${message.kind}`}>
             <p>{message.text}</p>
+            {message.undo && <button type="button" className="ts-undo" onClick={undoPlan}>Undo</button>}
             <button type="button" aria-label="Close message" onClick={() => setMessage(null)}>×</button>
           </div>
         )}
