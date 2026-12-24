@@ -9,6 +9,7 @@ const PDFJS_URL = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build'
 // -------- browser storage keys --------
 const PROFILE_KEY = 'ts_profile_v1';
 const WEEKS_KEY = 'ts_weeks_v1'; // { "<monday>": { week_begin, week_end, days, exported } }
+const LEAVE_KEY = 'ts_leave_v1'; // { "2026": { carry, added, usedBefore } }, carry null = last year's balance
 const SHARED_KEY = 'ts_shared_holidays_v1'; // last list read from the company PDF: { tag, holidays }
 
 // Company holiday list for ALL users: the file public/holidays.pdf in this project.
@@ -77,6 +78,32 @@ function buildDays(monday, holidays) {
 }
 const sumHours = (days) => days.reduce((t, d) => t + (Number(d.hours) || 0), 0);
 const fmtHours = (n) => String(Math.round(n * 100) / 100);
+
+// -------- leave balance --------
+// Leave = 1 day, Half day = 0.5. Counted per calendar year from the timesheets.
+function leaveUsed(weeks, year) {
+  let used = 0;
+  Object.values(weeks).forEach((w) =>
+    w.days.forEach((d) => {
+      if (!d.work_date.startsWith(year)) return;
+      if (d.type === 'leave') used += 1;
+      if (d.type === 'half') used += 0.5;
+    })
+  );
+  return used;
+}
+// Returns null until the employee has entered leave for this year or an earlier one
+function leaveBalance(leave, weeks, year) {
+  const first = Object.keys(leave).sort()[0];
+  if (!first || year < first) return null;
+  const rec = leave[year] ?? { carry: null, added: 0, usedBefore: 0 };
+  const autoCarry = year > first ? Math.max(0, leaveBalance(leave, weeks, String(Number(year) - 1)).left) : 0;
+  const carry = rec.carry ?? autoCarry;
+  const total = carry + rec.added;
+  const used = rec.usedBefore + leaveUsed(weeks, year);
+  return { ...rec, autoCarry, carry, total, used, left: total - used };
+}
+const daysText = (n) => `${fmtHours(n)} ${n === 1 ? 'day' : 'days'}`;
 
 // -------- storage helpers --------
 function readStore(key) {
@@ -376,9 +403,22 @@ const CSS = `
   .ts-total span { display: block; font-size: 13px; color: var(--muted); }
   .ts-total strong { font-size: 20px; font-variant-numeric: tabular-nums; }
 
-  .ts-side { display: flex; flex-direction: column; }
+  .ts-right { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+  .ts-side { display: flex; flex-direction: column; flex: 1; }
+  .ts-left { font-size: 16px; }
+  .ts-left b { font-size: 32px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .ts-left.over { color: #b42318; }
+  .ts .ts-leave-line { color: var(--muted); margin-top: 4px; }
+  .ts-add { display: grid; grid-template-columns: 1fr auto; gap: 10px; margin-top: 16px; }
+  .ts-add .ts-btn { min-height: 40px; }
+  .ts-dialog { width: min(440px, calc(100vw - 24px)); padding: 0; border: 0; border-radius: 12px; color: var(--ink); box-shadow: 0 24px 64px rgb(23 33 46 / 0.35); }
+  .ts-dialog::backdrop { background: rgb(23 33 46 / 0.5); }
+  .ts-dialog form { display: grid; gap: 18px; padding: 22px 24px; }
+  .ts-dialog h2 { font-size: 18px; font-weight: 700; }
+  .ts-dialog .ts-field p { margin-top: 5px; font-size: 13px; color: var(--muted); }
+  .ts-dialog footer { display: flex; justify-content: flex-end; gap: 10px; }
   .ts-list-head { display: flex; align-items: center; justify-content: space-between; min-height: 34px; padding-bottom: 6px; }
-  .ts-list { list-style: none; margin: 0; padding: 0; flex: 1 1 0; min-height: 180px; overflow-y: auto; }
+  .ts-list { list-style: none; margin: 0; padding: 0; flex: 1 1 0; min-height: 120px; overflow-y: auto; }
   .ts-list li { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px; padding: 9px 0; border-top: 1px solid var(--line); }
   .ts-list strong { display: block; font-weight: 600; overflow-wrap: anywhere; }
   .ts-list span { font-size: 13px; color: var(--muted); }
@@ -422,6 +462,7 @@ const CSS = `
   }
   @media (max-width: 640px) {
     .ts-wrap { padding: 0 12px; }
+    .ts-right { gap: 12px; }
     .ts-main { gap: 12px; padding-top: 12px; padding-bottom: 96px; }
     .ts-card { padding: 18px 16px; }
     .ts-fields:not(.two) { grid-template-columns: minmax(0, 1fr); }
@@ -461,6 +502,10 @@ export default function Timesheet() {
   const [days, setDays] = useState([]);
   const [dirty, setDirty] = useState(false);
   const [draft, setDraft] = useState(null); // { field, value } while a week date is being typed
+  const [leave, setLeave] = useState({});
+  const [leaveForm, setLeaveForm] = useState(null); // values while the leave window is open
+  const [addLeave, setAddLeave] = useState('');
+  const leaveDialog = useRef(null);
   const typing = useRef(false);
 
   const [month, setMonth] = useState('');
@@ -484,6 +529,7 @@ export default function Timesheet() {
       tiu_email: p.tiu_email || '',
     });
     setHolidays(hol);
+    setLeave(readStore(LEAVE_KEY));
     setWeeks(wks);
     setWeekBegin(monday);
     setDays(wks[monday]?.days ?? buildDays(monday, hol));
@@ -625,6 +671,43 @@ export default function Timesheet() {
     }
   };
 
+  // -------- leave --------
+  const storeLeave = (year, record) => {
+    const next = { ...leave, [year]: record };
+    if (!writeStore(LEAVE_KEY, next)) {
+      setMessage({ kind: 'error', text: 'Could not save your leave. Browser storage is full or blocked.' });
+      return false;
+    }
+    setLeave(next);
+    return true;
+  };
+  const openLeaveForm = (year, bal) => {
+    setLeaveForm({ year, carry: fmtHours(bal?.carry ?? 0), added: fmtHours(bal?.added ?? 0), usedBefore: fmtHours(bal?.usedBefore ?? 0) });
+    leaveDialog.current?.showModal();
+  };
+  const submitLeaveForm = (e, bal) => {
+    e.preventDefault();
+    const carry = Number(leaveForm.carry);
+    const record = {
+      // left unchanged, it keeps following last year's balance
+      carry: bal && bal.carry === carry && leave[leaveForm.year]?.carry == null && bal.autoCarry === carry ? null : carry,
+      added: Number(leaveForm.added),
+      usedBefore: Number(leaveForm.usedBefore),
+    };
+    if (!storeLeave(leaveForm.year, record)) return;
+    leaveDialog.current?.close();
+    setMessage({ kind: 'ok', text: `Leave for ${leaveForm.year} saved.` });
+  };
+  const submitAddLeave = (e, year, bal) => {
+    e.preventDefault();
+    const n = Number(addLeave);
+    if (!(n > 0)) return;
+    const rec = leave[year] ?? { carry: null, added: 0, usedBefore: 0 };
+    if (!storeLeave(year, { ...rec, added: Math.round((rec.added + n) * 100) / 100 })) return;
+    setAddLeave('');
+    setMessage({ kind: 'ok', text: `${daysText(n)} added. You now have ${daysText(bal.left + n)} left.` });
+  };
+
   // -------- monthly summary: each day counts in its own month --------
   const summary = useMemo(() => {
     if (!month) return null;
@@ -686,6 +769,9 @@ export default function Timesheet() {
   // Holidays of one month: today's month, or the month of another week when it is opened
   const holidayMonth = (today >= weekBegin && today <= dateToYMD(addDays(parseYMDLocal(weekBegin), 6)) ? today : weekBegin).slice(0, 7);
   const holidayMonthName = parseYMDLocal(`${holidayMonth}-01`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+  // Leave count includes the open week as it is on screen, so it changes as soon as Leave is clicked
+  const leaveYear = holidayMonth.slice(0, 4);
+  const balance = leaveBalance(leave, { ...weeks, [weekBegin]: { days } }, leaveYear);
   const allHolidays = Object.entries(holidays).sort(([a], [b]) => a.localeCompare(b));
   const holidayList = showAllHolidays ? allHolidays : allHolidays.filter(([date]) => date.startsWith(holidayMonth));
 
@@ -810,37 +896,75 @@ export default function Timesheet() {
             </div>
           </section>
 
-          {/* ---------- Holidays ---------- */}
-          <section className="ts-card ts-side" data-testid="holidays">
-            <div className="ts-head">
-              <h2>Company holidays</h2>
-            </div>
-            {sharedError && <p className="ts-error">The company holiday PDF could not be read.</p>}
-            <div className="ts-list-head">
-              <strong>{showAllHolidays ? 'All holidays' : holidayMonthName}</strong>
-              {allHolidays.length > 0 && (
-                <button type="button" className="ts-link" onClick={() => setShowAllHolidays((v) => !v)}>
-                  {showAllHolidays ? 'Show one month' : `Show all (${allHolidays.length})`}
-                </button>
+          <div className="ts-right">
+            {/* ---------- Leave ---------- */}
+            <section className="ts-card" data-testid="leave">
+              <div className="ts-head">
+                <h2>My leave {leaveYear}</h2>
+                {balance && <button type="button" className="ts-btn" onClick={() => openLeaveForm(leaveYear, balance)}>Edit</button>}
+              </div>
+              {balance ? (
+                <>
+                  <div className={`ts-left${balance.left < 0 ? ' over' : ''}`}>
+                    <b>{fmtHours(Math.abs(balance.left))}</b> {Math.abs(balance.left) === 1 ? 'day' : 'days'} {balance.left < 0 ? 'over your leave' : 'left'}
+                  </div>
+                  <p className="ts-leave-line">Total {fmtHours(balance.total)}, used {fmtHours(balance.used)}</p>
+                  <form className="ts-add" onSubmit={(e) => submitAddLeave(e, leaveYear, balance)}>
+                    <input
+                      type="number"
+                      className="ts-input"
+                      min="0.25"
+                      max="365"
+                      step="0.25"
+                      required
+                      aria-label="Days to add"
+                      placeholder="Days, e.g. 1.5"
+                      value={addLeave}
+                      onChange={(e) => setAddLeave(e.target.value)}
+                    />
+                    <button type="submit" className="ts-btn">Add leave</button>
+                  </form>
+                </>
+              ) : (
+                <>
+                  <p className="ts-leave-line">Enter your leave once. Each Leave or Half day you mark is then counted for you.</p>
+                  <button type="button" className="ts-btn primary" style={{ marginTop: 14 }} onClick={() => openLeaveForm(leaveYear, null)}>Set my leave</button>
+                </>
               )}
-            </div>
-            {holidayList.length === 0 ? (
-              <p className="ts-empty">
-                {allHolidays.length === 0 ? 'The company holiday list has not been added yet.' : `No holidays in ${holidayMonthName}.`}
-              </p>
-            ) : (
-              <ul className="ts-list">
-                {holidayList.map(([date, name]) => (
-                  <li key={date}>
-                    <div>
-                      <strong>{name}</strong>
-                      <span>{parseYMDLocal(date).toLocaleDateString('en-GB', { weekday: 'short' })}, {formatDay(date, true)}</span>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
+            </section>
+
+            {/* ---------- Holidays ---------- */}
+            <section className="ts-card ts-side" data-testid="holidays">
+              <div className="ts-head">
+                <h2>Company holidays</h2>
+              </div>
+              {sharedError && <p className="ts-error">The company holiday PDF could not be read.</p>}
+              <div className="ts-list-head">
+                <strong>{showAllHolidays ? 'All holidays' : holidayMonthName}</strong>
+                {allHolidays.length > 0 && (
+                  <button type="button" className="ts-link" onClick={() => setShowAllHolidays((v) => !v)}>
+                    {showAllHolidays ? 'Show one month' : `Show all (${allHolidays.length})`}
+                  </button>
+                )}
+              </div>
+              {holidayList.length === 0 ? (
+                <p className="ts-empty">
+                  {allHolidays.length === 0 ? 'The company holiday list has not been added yet.' : `No holidays in ${holidayMonthName}.`}
+                </p>
+              ) : (
+                <ul className="ts-list">
+                  {holidayList.map(([date, name]) => (
+                    <li key={date}>
+                      <div>
+                        <strong>{name}</strong>
+                        <span>{parseYMDLocal(date).toLocaleDateString('en-GB', { weekday: 'short' })}, {formatDay(date, true)}</span>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </div>
 
           {/* ---------- Monthly summary ---------- */}
           <section className="ts-card wide" data-testid="monthly">
@@ -909,6 +1033,40 @@ export default function Timesheet() {
           </section>
         </main>
       </fieldset>
+
+      <dialog ref={leaveDialog} className="ts-dialog" aria-labelledby="leave-title" onClose={() => setLeaveForm(null)}>
+        {leaveForm && (
+          <form onSubmit={(e) => submitLeaveForm(e, balance)}>
+            <h2 id="leave-title">My leave {leaveForm.year}</h2>
+            {[
+              ['carry', 'Carried forward from last year', 'Leave you brought into this year.'],
+              ['added', `Leave for ${leaveForm.year}`, 'Yearly leave, or the sum of your monthly additions so far.'],
+              ['usedBefore', 'Used but not in this tool', 'Leave you took in weeks that are not saved here.'],
+            ].map(([id, label, hint]) => (
+              <div key={id} className="ts-field">
+                <label htmlFor={`leave_${id}`}>{label}</label>
+                <input
+                  id={`leave_${id}`}
+                  className="ts-input"
+                  type="number"
+                  min="0"
+                  max="365"
+                  step="0.25"
+                  required
+                  value={leaveForm[id]}
+                  onFocus={(e) => e.target.select()}
+                  onChange={(e) => setLeaveForm((f) => ({ ...f, [id]: e.target.value }))}
+                />
+                <p>{hint}</p>
+              </div>
+            ))}
+            <footer>
+              <button type="button" className="ts-btn" onClick={() => leaveDialog.current?.close()}>Cancel</button>
+              <button type="submit" className="ts-btn primary">Save leave</button>
+            </footer>
+          </form>
+        )}
+      </dialog>
 
       <div role="status">
         {message && (
