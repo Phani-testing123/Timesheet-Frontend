@@ -9,6 +9,7 @@ const PDFJS_URL = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build'
 // -------- browser storage keys --------
 const PROFILE_KEY = 'ts_profile_v1';
 const WEEKS_KEY = 'ts_weeks_v1'; // { "<monday>": { week_begin, week_end, days, exported } }
+const WISH_KEY = 'ts_wish_v1'; // { closed: wish the user closed, played: day the animation last ran }
 const LEAVE_KEY = 'ts_leave_v1'; // { "2026": { carry, added, usedBefore } }, carry null = last year's balance
 const SHARED_KEY = 'ts_shared_holidays_v1'; // last list read from the company PDF: { tag, holidays }
 
@@ -78,6 +79,212 @@ function buildDays(monday, holidays) {
 }
 const sumHours = (days) => days.reduce((t, d) => t + (Number(d.hours) || 0), 0);
 const fmtHours = (n) => String(Math.round(n * 100) / 100);
+
+// -------- holiday and new year wishes --------
+// Matched against the holiday name in holidays.pdf. Change the messages and animations here.
+// Solemn days have no animation on purpose.
+const WISHES = [
+  [/new year/i, '🎉', (year) => `Happy New Year ${year}!`, 'Wishing you a great year ahead.', 'fireworks'],
+  [/christmas/i, '🎄', () => 'Merry Christmas!', 'Enjoy your day with family and friends.', 'snow'],
+  [/day after thanksgiving/i, '🍂', () => 'Enjoy the long weekend!', 'Have a relaxing day off.', 'leaves'],
+  [/thanksgiving/i, '🍂', () => 'Happy Thanksgiving!', 'Thank you for all your hard work.', 'leaves'],
+  [/easter/i, '🌷', () => 'Happy Easter!', 'Have a lovely day.', 'petals'],
+  [/good friday/i, '🕊️', () => 'Wishing you a peaceful Good Friday.', ''],
+  [/memorial/i, '🎗️', () => 'Memorial Day', 'Remembering those who gave their lives in service.'],
+  [/martin luther king/i, '🕊️', () => 'Martin Luther King Jr. Day', 'Honoring his life and work today.'],
+  [/independence/i, '🎆', () => 'Happy Independence Day!', 'Enjoy the celebrations.', 'usa'],
+  [/labor/i, '🛠️', () => 'Happy Labor Day!', 'Thank you for all your hard work.', 'confetti'],
+  [/president/i, '⭐', () => "Happy Presidents' Day!", 'Enjoy your day off.', 'confetti'],
+];
+// { key, icon, title, text, effect } for today, or null on a normal day
+function wishFor(today, holidays) {
+  const year = Number(today.slice(0, 4));
+  const find = (name) => WISHES.find(([re]) => re.test(name));
+  if (holidays[today] !== undefined) {
+    const name = holidays[today].replace(/\s*\(observed\)/i, '');
+    const w = find(name);
+    // New Year's Day can be observed on 31 December
+    const wishYear = today.endsWith('-12-31') ? year + 1 : year;
+    return w
+      ? { key: today, icon: w[1], title: w[2](wishYear), text: w[3], effect: w[4] }
+      : { key: today, icon: '🎉', title: `Today is ${name}.`, text: 'Enjoy your day off.', effect: 'confetti' };
+  }
+  // first week of January, so people see it when they are back at work
+  if (today.slice(5) <= '01-07') return { key: `${year}-new-year`, icon: '🎉', title: `Happy New Year ${year}!`, text: 'Wishing you a great year ahead.', effect: 'fireworks' };
+  // last working day before a holiday (weekends in between are skipped)
+  for (let n = 1; n <= 4; n++) {
+    const d = addDays(parseYMDLocal(today), n);
+    const weekend = d.getDay() === 0 || d.getDay() === 6;
+    const name = holidays[dateToYMD(d)];
+    if (!weekend && name === undefined) return null;
+    if (weekend) continue;
+    const plain = name.replace(/\s*\(observed\)/i, '');
+    const when = n === 1 ? 'tomorrow' : `on ${d.toLocaleDateString('en-GB', { weekday: 'long' })}`;
+    const w = find(plain);
+    const notice = `${plain} is ${when}. Enjoy your day off!`;
+    // New Year's Day can be observed on 31 December
+    const wishYear = d.getFullYear() + (d.getMonth() === 11 ? 1 : 0);
+    // solemn days (no animation) get the notice only
+    return {
+      key: `${today}-before`,
+      icon: w?.[1] ?? '🎉',
+      title: w?.[4] ? w[2](wishYear) : `${plain} is ${when}.`,
+      text: w?.[4] ? notice : 'Enjoy your day off.',
+      effect: w ? w[4] : 'confetti',
+    };
+  }
+  return null;
+}
+
+// -------- festive animation --------
+// Draws on a see-through layer over the page. Clicks pass through it. Returns a function that stops it.
+const FX_SECONDS = 9;
+const FX_COLORS = {
+  fireworks: ['#e11d48', '#f59e0b', '#0b5cad', '#16a34a', '#9333ea', '#ea580c'],
+  usa: ['#c81e2b', '#1d4ed8', '#7c93b8'],
+  confetti: ['#e11d48', '#f59e0b', '#0b5cad', '#16a34a', '#9333ea'],
+  snow: ['#7fb0dc', '#a3c8e8', '#5f9bd1'],
+  leaves: ['#c2410c', '#d97706', '#a16207', '#b91c1c'],
+  petals: ['#f472b6', '#fb9ac4', '#fbbf24', '#c084fc'],
+};
+function playFestive(canvas, kind, onEnd) {
+  const ctx = canvas.getContext('2d');
+  const colors = FX_COLORS[kind];
+  const isFireworks = kind === 'fireworks' || kind === 'usa';
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const pickColor = () => colors[Math.floor(Math.random() * colors.length)];
+  let w;
+  let h;
+  const resize = () => {
+    const ratio = Math.min(2, window.devicePixelRatio || 1);
+    w = window.innerWidth;
+    h = window.innerHeight;
+    canvas.width = w * ratio;
+    canvas.height = h * ratio;
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  };
+  resize();
+  window.addEventListener('resize', resize);
+
+  const small = w < 640;
+  let rockets = [];
+  let sparks = [];
+  let nextRocket = 0;
+  const falling = isFireworks ? [] : Array.from({ length: small ? 45 : 110 }, () => ({
+    x: rand(0, w), y: rand(-h, 0), r: kind === 'snow' ? rand(2, 6) : rand(6, 12), v: kind === 'snow' ? rand(60, 130) : rand(90, 190),
+    sway: rand(15, 45), phase: rand(0, 6), spin: rand(-3, 3), color: pickColor(),
+  }));
+
+  const burst = (x, y) => {
+    const color = pickColor();
+    const second = pickColor();
+    const count = small ? 45 : 80;
+    for (let i = 0; i < count; i++) {
+      const angle = (i / count) * Math.PI * 2 + rand(-0.05, 0.05);
+      const speed = rand(110, 300) * (small ? 0.7 : 1);
+      sparks.push({ x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, life: 1, fade: rand(0.55, 0.9), color: i % 3 ? color : second });
+    }
+  };
+  const drawFlake = (p) => {
+    ctx.strokeStyle = p.color;
+    ctx.lineWidth = Math.max(1, p.r / 4);
+    ctx.beginPath();
+    for (let a = 0; a < 3; a++) {
+      const c = Math.cos((a * Math.PI) / 3) * p.r;
+      const s = Math.sin((a * Math.PI) / 3) * p.r;
+      ctx.moveTo(-c, -s);
+      ctx.lineTo(c, s);
+    }
+    ctx.stroke();
+  };
+  const drawPiece = (p) => {
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    if (kind === 'confetti') ctx.rect(-p.r / 2, -p.r / 3, p.r, p.r * 0.6);
+    else if (kind === 'petals') ctx.ellipse(0, 0, p.r * 0.8, p.r * 0.45, 0, 0, Math.PI * 2);
+    else {
+      ctx.moveTo(-p.r, 0);
+      ctx.quadraticCurveTo(0, -p.r * 0.9, p.r, 0);
+      ctx.quadraticCurveTo(0, p.r * 0.9, -p.r, 0);
+    }
+    ctx.fill();
+  };
+
+  let first = null;
+  let last = null;
+  let frame = 0;
+  const stop = () => {
+    cancelAnimationFrame(frame);
+    window.removeEventListener('resize', resize);
+    ctx.clearRect(0, 0, w, h);
+  };
+  const step = (now) => {
+    first ??= now;
+    const t = (now - first) / 1000;
+    const dt = Math.min(0.05, (now - (last ?? now)) / 1000);
+    last = now;
+    ctx.clearRect(0, 0, w, h);
+    ctx.lineCap = 'round';
+
+    if (isFireworks) {
+      if (t >= nextRocket && t < FX_SECONDS - 2) {
+        rockets.push({ x: rand(w * 0.12, w * 0.88), y: h, top: rand(h * 0.15, h * 0.45), color: pickColor() });
+        nextRocket = t + rand(0.25, 0.6);
+      }
+      rockets = rockets.filter((k) => {
+        k.y -= h * 1.1 * dt;
+        if (k.y <= k.top) {
+          burst(k.x, k.top);
+          return false;
+        }
+        ctx.strokeStyle = k.color;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(k.x, k.y);
+        ctx.lineTo(k.x, k.y + 22);
+        ctx.stroke();
+        return true;
+      });
+      sparks = sparks.filter((k) => {
+        k.vx *= 1 - 1.1 * dt;
+        k.vy = k.vy * (1 - 1.1 * dt) + 120 * dt;
+        k.x += k.vx * dt;
+        k.y += k.vy * dt;
+        k.life -= k.fade * dt;
+        if (k.life <= 0) return false;
+        ctx.globalAlpha = Math.min(1, k.life * 1.6);
+        ctx.strokeStyle = k.color;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(k.x, k.y);
+        ctx.lineTo(k.x - k.vx * 0.06, k.y - k.vy * 0.06);
+        ctx.stroke();
+        return true;
+      });
+      ctx.globalAlpha = 1;
+    } else {
+      ctx.globalAlpha = Math.min(1, Math.max(0, (FX_SECONDS - t) / 1.5));
+      falling.forEach((p) => {
+        p.y += p.v * dt;
+        if (p.y > h + 20) p.y = -20;
+        ctx.save();
+        ctx.translate(p.x + Math.sin(t * 1.3 + p.phase) * p.sway, p.y);
+        ctx.rotate(p.phase + t * p.spin * (kind === 'snow' ? 0.3 : 1));
+        if (kind === 'snow') drawFlake(p);
+        else drawPiece(p);
+        ctx.restore();
+      });
+      ctx.globalAlpha = 1;
+    }
+    if (t < FX_SECONDS) frame = requestAnimationFrame(step);
+    else {
+      stop();
+      onEnd();
+    }
+  };
+  frame = requestAnimationFrame(step);
+  return stop;
+}
 
 // -------- leave balance --------
 // Leave = 1 day, Half day = 0.5. Counted per calendar year from the timesheets.
@@ -403,6 +610,16 @@ const CSS = `
   .ts-total span { display: block; font-size: 13px; color: var(--muted); }
   .ts-total strong { font-size: 20px; font-variant-numeric: tabular-nums; }
 
+  .ts-wish { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; padding: 14px 16px 14px 20px; border-radius: 10px; background: #fff3d6; color: #4a3500; animation: ts-wish-in 0.4s ease-out; }
+  .ts-wish-icon { flex: none; padding: 4px; border: 0; border-radius: 8px; background: transparent; font-size: 28px !important; line-height: 1; }
+  button.ts-wish-icon { cursor: pointer; }
+  button.ts-wish-icon:hover { background: rgb(74 53 0 / 0.1); }
+  .ts-fx { position: fixed; inset: 0; z-index: 15; width: 100vw; height: 100vh; pointer-events: none; }
+  .ts-wish p { flex: 1; font-size: 15px; }
+  .ts-wish strong { display: block; font-size: 18px; }
+  .ts-x { width: 34px; height: 34px; flex: none; border: 0; border-radius: 6px; background: transparent; color: inherit; font-size: 20px !important; line-height: 1; cursor: pointer; }
+  .ts-x:hover { background: rgb(74 53 0 / 0.1); }
+  @keyframes ts-wish-in { from { transform: translateY(-8px); opacity: 0; } }
   .ts-right { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
   .ts-side { display: flex; flex-direction: column; flex: 1; }
   .ts-left { font-size: 16px; }
@@ -484,7 +701,7 @@ const CSS = `
     .ts-table { min-width: 560px; }
     .ts-toast { top: 64px; right: 12px; left: 12px; max-width: none; }
   }
-  @media (prefers-reduced-motion: reduce) { .ts * { transition: none !important; } }
+  @media (prefers-reduced-motion: reduce) { .ts * { transition: none !important; animation: none !important; } }
 `;
 
 export default function Timesheet() {
@@ -503,6 +720,9 @@ export default function Timesheet() {
   const [dirty, setDirty] = useState(false);
   const [draft, setDraft] = useState(null); // { field, value } while a week date is being typed
   const [leave, setLeave] = useState({});
+  const [closedWish, setClosedWish] = useState('');
+  const [playing, setPlaying] = useState(false);
+  const fxCanvas = useRef(null);
   const [leaveForm, setLeaveForm] = useState(null); // values while the leave window is open
   const [addLeave, setAddLeave] = useState('');
   const leaveDialog = useRef(null);
@@ -530,6 +750,7 @@ export default function Timesheet() {
     });
     setHolidays(hol);
     setLeave(readStore(LEAVE_KEY));
+    setClosedWish(readStore(WISH_KEY).closed ?? '');
     setWeeks(wks);
     setWeekBegin(monday);
     setDays(wks[monday]?.days ?? buildDays(monday, hol));
@@ -671,6 +892,25 @@ export default function Timesheet() {
     }
   };
 
+  // -------- festive animation: once a day, or when the picture is clicked --------
+  useEffect(() => {
+    if (!hydrated) return;
+    const day = dateToYMD(new Date());
+    const w = wishFor(day, holidays);
+    const saved = readStore(WISH_KEY);
+    if (!w?.effect || saved.closed === w.key || saved.played === w.key + day) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    writeStore(WISH_KEY, { ...saved, played: w.key + day });
+    setPlaying(true);
+  }, [hydrated, holidays]);
+  useEffect(() => {
+    if (!playing || !fxCanvas.current) return;
+    const effect = wishFor(dateToYMD(new Date()), holidays)?.effect;
+    if (!effect) return setPlaying(false);
+    return playFestive(fxCanvas.current, effect, () => setPlaying(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playing]);
+
   // -------- leave --------
   const storeLeave = (year, record) => {
     const next = { ...leave, [year]: record };
@@ -769,6 +1009,13 @@ export default function Timesheet() {
   // Holidays of one month: today's month, or the month of another week when it is opened
   const holidayMonth = (today >= weekBegin && today <= dateToYMD(addDays(parseYMDLocal(weekBegin), 6)) ? today : weekBegin).slice(0, 7);
   const holidayMonthName = parseYMDLocal(`${holidayMonth}-01`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+  const wish = wishFor(today, holidays);
+  const closeWish = () => {
+    writeStore(WISH_KEY, { ...readStore(WISH_KEY), closed: wish.key });
+    setPlaying(false);
+    setClosedWish(wish.key);
+  };
+  const canPlay = Boolean(wish?.effect) && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   // Leave count includes the open week as it is on screen, so it changes as soon as Leave is clicked
   const leaveYear = holidayMonth.slice(0, 4);
   const balance = leaveBalance(leave, { ...weeks, [weekBegin]: { days } }, leaveYear);
@@ -778,6 +1025,7 @@ export default function Timesheet() {
   return (
     <div className="ts">
       {styles}
+      {playing && <canvas ref={fxCanvas} className="ts-fx" aria-hidden="true" data-testid="fx" />}
       <fieldset disabled={loading}>
         <header className="ts-top">
           <div className="ts-wrap">
@@ -790,6 +1038,18 @@ export default function Timesheet() {
         </header>
 
         <main className="ts-wrap ts-main">
+          {wish && wish.key !== closedWish && (
+            <section className="ts-wish" aria-label="Wishes" data-testid="wish">
+              {canPlay ? (
+                <button type="button" className="ts-wish-icon" aria-label="Play the animation again" title="Play again" onClick={() => setPlaying(true)}>{wish.icon}</button>
+              ) : (
+                <span className="ts-wish-icon" aria-hidden="true">{wish.icon}</span>
+              )}
+              <p><strong>{wish.title}</strong> {wish.text}</p>
+              <button type="button" className="ts-x" aria-label="Close wish" title="Close" onClick={closeWish}>×</button>
+            </section>
+          )}
+
           {/* ---------- Employee details ---------- */}
           <section className="ts-card wide">
             <div className="ts-head"><h2>Employee details</h2></div>
