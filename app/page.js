@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import axios from 'axios';
 
@@ -905,7 +905,20 @@ const CSS = `
   .ts-sky .cloud.b { left: 72%; top: 22px; width: 100px; animation-duration: 95s; }
   .ts-sky.night .cloud { opacity: 0.06; }
   @keyframes ts-cloud { to { transform: translateX(-60px); } }
-  .ts-sky .hills { position: absolute; left: 0; bottom: 0; width: 100%; height: 96px; }
+  .ts-sky .hills { position: absolute; left: -2%; bottom: 0; width: 104%; height: 96px; }
+  .ts-sky .hills path { transition: transform 0.5s ease-out; }
+  .ts-sky .h1 { transform: translateX(calc(var(--px, 0) * -14px)); } .ts-sky .h2 { transform: translateX(calc(var(--px, 0) * -30px)); } .ts-sky .h3 { transform: translateX(calc(var(--px, 0) * -52px)); }
+  .ts-sky .orb { translate: calc(var(--px, 0) * 18px) 0; transition: translate 0.5s ease-out; }
+  .ts-sky .birds { position: absolute; left: 70%; top: 44%; width: 84px; opacity: 0; fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; animation: ts-birds 24s linear 1s infinite; }
+  .ts-sky .birds path { animation: ts-flap 0.7s ease-in-out infinite alternate; }
+  @keyframes ts-birds { 0% { transform: none; opacity: 0; } 8%, 42% { opacity: 0.85; } 52%, 100% { transform: translate(-24vw, -40px); opacity: 0; } }
+  @keyframes ts-flap { to { transform: scaleY(0.35); } }
+  .ts-sky .shoot { position: absolute; left: 78%; top: 4%; width: 110px; height: 2px; border-radius: 2px; opacity: 0; background: linear-gradient(90deg, #fff, transparent); rotate: -24deg; animation: ts-shoot 9s ease-in 2s infinite; }
+  @keyframes ts-shoot { 0% { transform: translateX(60px); opacity: 0; } 2% { opacity: 1; } 8%, 100% { transform: translateX(-260px); opacity: 0; } }
+  .ts-sky .lights { position: absolute; left: 0; top: 0; width: 100%; height: 40px; }
+  .ts-sky .lights path { stroke: rgb(255 255 255 / 0.5); stroke-width: 1.5; }
+  .ts-sky .lights ellipse { animation: ts-bulb 2.4s ease-in-out infinite; }
+  @keyframes ts-bulb { 50% { opacity: 0.35; } }
   .ts-sky .h1 { fill: var(--h1); } .ts-sky .h2 { fill: var(--h2); } .ts-sky .h3 { fill: var(--h3); }
   .ts-offer { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 18px 18px 18px 24px; border-radius: 18px; background: var(--navy); color: #fff; box-shadow: var(--shadow), inset 0 0 0 1px rgb(255 255 255 / 0.14); }
   .ts-offer p { flex: 1 1 260px; font-size: 15px; }
@@ -933,6 +946,12 @@ const CSS = `
   .ts .ts-plan p.when { color: var(--ink); font-weight: 600; }
   .ts-strip { display: flex; gap: 3px; margin: 16px 0; }
   .ts-strip span { flex: 1 1 0; min-width: 0; padding: 7px 0; border-radius: 7px; text-align: center; font-size: 12px; line-height: 1.25; background: var(--weekend); color: var(--track-ink); }
+  .ts-strip span { animation: ts-cell 0.4s cubic-bezier(0.3, 1.3, 0.5, 1) calc(var(--k) * 35ms) backwards; }
+  @keyframes ts-cell { from { transform: translateY(12px) scale(0.7); opacity: 0; } }
+  .ts-plan:first-child { position: relative; overflow: hidden; }
+  .ts-plan:first-child > * { position: relative; }
+  .ts-plan:first-child::before { content: ''; position: absolute; top: -46px; right: -46px; width: 104px; height: 104px; border-radius: 50%; background: #ffd15c; box-shadow: 0 0 0 16px rgb(255 209 92 / 0.22), 0 0 0 34px rgb(255 209 92 / 0.1); transition: scale 0.5s cubic-bezier(0.3, 1.3, 0.5, 1); }
+  .ts-plan:first-child:hover::before { scale: 1.25; }
   .ts-strip b { display: block; font-size: 13px; font-variant-numeric: tabular-nums; }
   .ts-strip .holiday { background: var(--hol); color: var(--hol-ink); }
   .ts-strip .leave { background: var(--leave); color: var(--leave-ink); }
@@ -1034,9 +1053,21 @@ const CSS = `
   .ts-dialog footer { display: flex; justify-content: flex-end; gap: 10px; }
   .ts-list-head { display: flex; align-items: center; justify-content: space-between; min-height: 34px; padding-bottom: 6px; }
   .ts-list { list-style: none; margin: 0; padding: 0; flex: 1 1 0; min-height: 120px; overflow-y: auto; }
+  .ts-list.short { flex: none; min-height: 0; }
   .ts-list li { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 14px; padding: 11px 2px; border-top: 1px solid var(--line); }
   .ts-list strong { display: block; font-weight: 600; overflow-wrap: anywhere; }
   .ts-list span { font-size: 13px; color: var(--muted); }
+  .ts-mini { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .ts-mini > div { display: grid; grid-template-columns: repeat(7, 1fr); border-radius: 10px; }
+  .ts-mini > .open { background: var(--track); }
+  .ts-mini i, .ts-mini b { display: grid; place-items: center; height: 30px; font-style: normal; font-weight: 500; }
+  .ts-mini i { font-size: 12px; font-weight: 600; color: var(--muted); }
+  .ts-mini b { width: 30px; height: 26px; margin: 2px auto; border-radius: 8px; transition: background 0.25s, color 0.25s; }
+  .ts-mini b.off { color: var(--muted); }
+  .ts-mini b.half { background: var(--half); color: var(--half-ink); font-weight: 700; }
+  .ts-mini b.leave { background: var(--leave); color: var(--leave-ink); font-weight: 700; }
+  .ts-mini b.holiday { background: var(--hol); color: var(--hol-ink); font-weight: 700; }
+  .ts-mini b.today { box-shadow: 0 0 0 2px var(--accent); font-weight: 800; }
   .ts-empty { padding-top: 14px; border-top: 1px solid var(--line); color: var(--muted); }
 
   .ts-month { display: flex; align-items: center; gap: 8px; }
@@ -1053,6 +1084,10 @@ const CSS = `
   .ts-scroll { overflow-x: auto; }
   .ts-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
   .ts-table th { padding: 8px; font-size: 13px; font-weight: 600; color: var(--muted); text-align: center; border-bottom: 1px solid var(--line-strong); }
+  .ts-total strong, .ts-stats b { animation: ts-roll 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.2); }
+  .ts-total strong { display: block; }
+  @keyframes ts-roll { from { transform: translateY(0.55em); opacity: 0; } }
+  .ts-tag.work { min-width: 44px; background: color-mix(in srgb, var(--m-work) calc(var(--h) * 34%), transparent); }
   .ts-table td { height: 50px; padding: 4px 8px; text-align: center; border-bottom: 1px solid var(--line); }
   .ts-table th:first-child, .ts-table td:first-child { text-align: left; white-space: nowrap; }
   .ts-table tbody tr:hover { background: var(--soft); }
@@ -1069,6 +1104,12 @@ const CSS = `
 
   .ts-toast { position: fixed; z-index: 20; bottom: 24px; right: 24px; max-width: min(420px, calc(100vw - 32px)); display: flex; align-items: flex-start; gap: 10px;
     padding: 14px 12px 14px 18px; border-radius: 14px; background: #17452a; color: #fff; box-shadow: 0 10px 30px rgb(23 33 46 / 0.25); overflow-wrap: anywhere; }
+  .ts-toast { animation: ts-toast-in 0.4s cubic-bezier(0.3, 1.3, 0.5, 1); }
+  @keyframes ts-toast-in { from { transform: translateY(24px); opacity: 0; } }
+  .ts-toast .tick { flex: none; }
+  .ts-toast .tick circle { fill: #5fd08a; }
+  .ts-toast .tick path { fill: none; stroke: #0e3320; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 16; animation: ts-tick 0.45s ease-out 0.25s backwards; }
+  @keyframes ts-tick { from { stroke-dashoffset: 16; } }
   .ts-toast.error { background: #8f1d14; }
   .ts-toast p { flex: 1; padding-top: 2px; }
   .ts-toast button { border: 0; background: transparent; color: #fff; width: 26px; height: 26px; border-radius: 5px; font-size: 18px; line-height: 1; cursor: pointer; }
@@ -1094,6 +1135,8 @@ const CSS = `
     .ts-review-btn { width: 100%; }
     .ts .ts-hello h2 { font-size: 27px; }
     .ts-hello { padding: 8px 4px 58px; }
+    .ts-hello:has(.lights) { padding-top: 28px; }
+    .ts-sky .birds { top: 46%; width: 70px; }
     .ts-sky { top: -14px; bottom: -30px; }
     .ts-sky .orb { left: 84% !important; bottom: 27% !important; width: 48px; height: 48px; }
     .ts-sky .cloud { display: none; }
@@ -1125,7 +1168,7 @@ const CSS = `
     .ts-table { min-width: 560px; }
     .ts-toast { bottom: 84px; right: 12px; left: 12px; max-width: none; }
   }
-  @media (prefers-reduced-motion: reduce) { .ts-story, .ts-story * { transition: none !important; animation: none !important; } .ts * { transition: none !important; animation: none !important; } }
+  @media (prefers-reduced-motion: reduce) { .ts-story, .ts-story * { transition: none !important; animation: none !important; } .ts *, .ts *::before { transition: none !important; animation: none !important; } }
 `;
 
 const MONTH_PARTS = [
@@ -1166,13 +1209,28 @@ function WeekRing({ days }) {
 }
 
 // Sky behind the greeting: follows the clock on the employee's device
-function Sky({ hour }) {
+function Sky({ now }) {
+  const box = useRef(null);
+  const hour = now.getHours();
+  const day = dateToYMD(now).slice(5);
+  const festive = day >= '12-15' || day <= '01-07'; // string lights over Christmas and New Year
   const time = hour < 5 || hour >= 20 ? 'night' : hour < 11 ? 'morning' : hour < 17 ? 'day' : 'evening';
   // 6:00 to 18:00 the sun crosses from left to right, highest at noon
   const arc = Math.min(1, Math.max(0, (hour - 6) / 12));
   const high = time === 'night' ? 0.85 : Math.sin(arc * Math.PI);
+  // hills and sun shift a little with the mouse, for depth
+  useEffect(() => {
+    const area = box.current?.parentElement;
+    if (!area || window.matchMedia('(prefers-reduced-motion: reduce), (pointer: coarse)').matches) return undefined;
+    const move = (e) => box.current?.style.setProperty('--px', (e.clientX / window.innerWidth - 0.5).toFixed(3));
+    area.addEventListener('pointermove', move);
+    return () => area.removeEventListener('pointermove', move);
+  }, []);
   return (
-    <div className={`ts-sky ${time}`} aria-hidden="true">
+    <div ref={box} className={`ts-sky ${time}`} aria-hidden="true">
+      {time === 'night'
+        ? <div className="shoot" />
+        : <svg className="birds" viewBox="0 0 120 50">{[[8, 30, 1], [44, 12, 1.25], [84, 34, 0.9]].map(([x, y, size], i) => <g key={x} transform={`translate(${x} ${y}) scale(${size})`}><path style={{ animationDelay: `${i * -0.23}s` }} d="M0 0q6-8 11 0q5-8 11 0" /></g>)}</svg>}
       {time === 'night' && [[6, 5], [15, 3], [24, 6], [33, 72], [41, 4], [49, 68], [57, 5], [66, 70], [72, 4], [81, 4], [90, 70], [96, 5]].map(([x, y], i) => <i key={x} className="star" style={{ left: `${x}%`, top: `${y}%`, animationDelay: `${i * 0.7}s` }} />)}
       <div className="orb" style={{ left: `${time === 'night' ? 62 : 50 + arc * 16}%`, bottom: `${22 + high * 38}%` }} />
       <svg className="cloud a" viewBox="0 0 120 40"><path d="M18 36a13 13 0 0 1 2-26 20 20 0 0 1 37-3 15 15 0 0 1 24 8 11 11 0 0 1 19 8 7 7 0 0 1-2 13z" /></svg>
@@ -1182,6 +1240,42 @@ function Sky({ hour }) {
         <path className="h2" d="M0 112c140-34 260-30 400-4s250 16 380-14 240-32 380-2 280 26 440-12v70H0z" />
         <path className="h3" d="M0 128c200-22 380-10 560 2s380 6 540-8 340-14 500 2v26H0z" />
       </svg>
+      {festive && (
+        <svg className="lights" viewBox="0 0 1600 44" preserveAspectRatio="xMidYMin slice">
+          {Array.from({ length: 8 }, (_, n) => <path key={n} d={`M${n * 200} 2q100 36 200 0`} fill="none" />)}
+          {Array.from({ length: 40 }, (_, n) => {
+            const t = ((n % 5) + 0.5) / 5;
+            return <ellipse key={n} cx={Math.floor(n / 5) * 200 + t * 200} cy={2 + 72 * t * (1 - t) + 7} rx="4.6" ry="6.6" fill={['#ff6b5e', '#ffd15c', '#5fd08a', '#6db8ff'][n % 4]} style={{ animationDelay: `${(n % 4) * 0.6}s` }} />;
+          })}
+        </svg>
+      )}
+    </div>
+  );
+}
+
+// Month at a glance, Monday first: holidays, leave, half days and the open week
+function MiniMonth({ month, holidays, weeks, today, weekBegin }) {
+  const first = parseYMDLocal(`${month}-01`);
+  const start = addDays(first, -((first.getDay() + 6) % 7));
+  const types = {};
+  Object.values(weeks).forEach((w) => w.days.forEach((d) => { types[d.work_date] = d.type; }));
+  const rows = [];
+  for (let d = start; d.getTime() <= new Date(first.getFullYear(), first.getMonth() + 1, 0).getTime(); d = addDays(d, 7)) {
+    rows.push([0, 1, 2, 3, 4, 5, 6].map((n) => addDays(d, n)));
+  }
+  return (
+    <div className="ts-mini" aria-hidden="true" data-testid="mini">
+      <div className="names">{['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((n, i) => <i key={i}>{n}</i>)}</div>
+      {rows.map((row) => (
+        <div key={dateToYMD(row[0])} className={dateToYMD(row[0]) === weekBegin ? 'open' : undefined}>
+          {row.map((d, i) => {
+            const date = dateToYMD(d);
+            if (!date.startsWith(month)) return <i key={date} />;
+            const kind = i < 5 && holidays[date] !== undefined ? 'holiday' : types[date] ?? '';
+            return <b key={date} className={`${kind}${i > 4 ? ' off' : ''}${date === today ? ' today' : ''}`}>{d.getDate()}</b>;
+          })}
+        </div>
+      ))}
     </div>
   );
 }
@@ -1387,6 +1481,8 @@ export default function Timesheet() {
   const [leaveForm, setLeaveForm] = useState(null); // values while the leave window is open
   const [addLeave, setAddLeave] = useState('');
   const leaveDialog = useRef(null);
+  const daysBox = useRef(null);
+  const lastWeek = useRef('');
   const remindDialog = useRef(null);
   const [notifyOn, setNotifyOn] = useState(false);
   const [notifyNote, setNotifyNote] = useState('');
@@ -1852,6 +1948,24 @@ export default function Timesheet() {
   };
 
   const styles = <style dangerouslySetInnerHTML={{ __html: CSS }} />;
+  // days slide in from the side of the week you move to
+  useLayoutEffect(() => {
+    const from = lastWeek.current;
+    lastWeek.current = weekBegin;
+    if (!from || from === weekBegin || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    daysBox.current?.animate([{ transform: `translateX(${weekBegin > from ? 46 : -46}px)`, opacity: 0.15 }, { transform: 'none', opacity: 1 }], { duration: 380, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
+  }, [weekBegin]);
+  // the lower cards rise the first time they are scrolled to
+  useEffect(() => {
+    if (!hydrated || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
+    const seen = new IntersectionObserver((entries) => entries.forEach((e) => {
+      if (!e.isIntersecting) return;
+      seen.unobserve(e.target);
+      if (e.boundingClientRect.top > window.innerHeight * 0.5) e.target.animate([{ transform: 'translateY(44px)', opacity: 0.2 }, { transform: 'none', opacity: 1 }], { duration: 650, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
+    }));
+    pageRef.current?.querySelectorAll('.ts-card.wide[data-testid]').forEach((c) => seen.observe(c));
+    return () => seen.disconnect();
+  }, [hydrated]);
   if (!hydrated) return <div className="ts"><script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />{styles}</div>;
 
   const weekStatus = dirty ? 'Unsaved changes' : savedWeek ? (savedWeek.exported ? 'Exported' : 'Saved') : 'Not saved yet';
@@ -1912,7 +2026,7 @@ export default function Timesheet() {
 
         <main className="ts-wrap ts-main">
           <section className="ts-hello with-review">
-            <Sky hour={new Date().getHours()} />
+            <Sky now={new Date()} />
             <div data-testid="greeting">
               <h2>{greeting.title}</h2>
               <p>{greeting.text}</p>
@@ -2007,7 +2121,7 @@ export default function Timesheet() {
               ))}
             </div>
 
-            <div className="ts-days" data-tour="week">
+            <div ref={daysBox} className="ts-days" data-tour="week">
               {days.map((d, i) => (
                 <div key={d.work_date} className="ts-day" data-testid={`day-${WEEKDAYS[i]}`}>
                   <div className="ts-day-main">
@@ -2061,9 +2175,9 @@ export default function Timesheet() {
                 <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9zM10 20.5h4" /></svg>
                 Friday reminder
               </button>
-              <div className="ts-ring"><WeekRing days={days} /><span>Total</span> <strong>{fmtHours(total)}</strong></div>
-              <div><span>Regular</span> <strong>{fmtHours(Math.min(total, 40))}</strong></div>
-              <div><span>Overtime</span> <strong>{fmtHours(Math.max(total - 40, 0))}</strong></div>
+              <div className="ts-ring"><WeekRing days={days} /><span>Total</span> <strong key={total}>{fmtHours(total)}</strong></div>
+              <div><span>Regular</span> <strong key={Math.min(total, 40)}>{fmtHours(Math.min(total, 40))}</strong></div>
+              <div><span>Overtime</span> <strong key={Math.max(total - 40, 0)}>{fmtHours(Math.max(total - 40, 0))}</strong></div>
             </div>
           </section>
 
@@ -2124,7 +2238,7 @@ export default function Timesheet() {
                   {allHolidays.length === 0 ? 'The company holiday list has not been added yet.' : `No holidays in ${holidayMonthName}.`}
                 </p>
               ) : (
-                <ul className="ts-list">
+                <ul className={`ts-list${showAllHolidays ? '' : ' short'}`}>
                   {holidayList.map(([date, name]) => (
                     <li key={date}>
                       <DateTile ymd={date} type="holiday" />
@@ -2136,6 +2250,7 @@ export default function Timesheet() {
                   ))}
                 </ul>
               )}
+              {!showAllHolidays && <MiniMonth month={holidayMonth} holidays={holidays} weeks={{ ...weeks, [weekBegin]: { days } }} today={today} weekBegin={weekBegin} />}
             </section>
           </div>
 
@@ -2166,7 +2281,7 @@ export default function Timesheet() {
                       <p className="when">{formatDay(p.start)} to {formatDay(p.end, true)}</p>
                       <p>{p.names.join(', ')}</p>
                       <div className="ts-strip" role="img" aria-label={`Take leave on ${p.leaveDays.map((d) => formatDay(d)).join(', ')}`}>
-                        {p.cells.map((c) => <span key={c.date} className={c.kind}>{c.letter}<b>{Number(c.date.slice(8))}</b></span>)}
+                        {p.cells.map((c, k) => <span key={c.date} className={c.kind} style={{ '--k': k }}>{c.letter}<b>{Number(c.date.slice(8))}</b></span>)}
                       </div>
                       {bal && bal.left < p.leaveDays.length && <p className="short">You have {daysText(Math.max(0, bal.left))} left for {year} right now.</p>}
                       <button type="button" className="ts-btn" onClick={() => markPlan(p)}>Mark {p.leaveDays.length === 1 ? 'this day' : `these ${p.leaveDays.length} days`} as leave</button>
@@ -2202,7 +2317,7 @@ export default function Timesheet() {
             <div className="ts-stats">
               {MONTH_PARTS.map(([label, key, colour]) => (
                 <div key={label} data-testid={`stat-${label}`}>
-                  <b>{fmtHours(summary.totals[key])}</b>
+                  <b key={summary.totals[key]}>{fmtHours(summary.totals[key])}</b>
                   <span>{colour && <i style={{ background: colour }} />}{label}</span>
                 </div>
               ))}
@@ -2226,7 +2341,7 @@ export default function Timesheet() {
                         if (!c) return <td key={i} />;
                         if (!c.day) return <td key={i} className="ts-none">–</td>;
                         const { type, hours } = c.day;
-                        if (type === 'work') return <td key={i}>{fmtHours(hours)}</td>;
+                        if (type === 'work') return <td key={i}><span className="ts-tag work" style={{ '--h': Math.min(Number(hours) / 10, 1) }}>{fmtHours(hours)}</span></td>;
                         return (
                           <td key={i}>
                             <span className={`ts-tag ${type}`} title={type === 'holiday' ? holidays[c.date] : DAY_TYPES[type].label}>
@@ -2325,6 +2440,7 @@ export default function Timesheet() {
       <div role="status">
         {message && (
           <div className={`ts-toast ${message.kind}`}>
+            {message.kind === 'ok' && <svg className="tick" viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><circle cx="12" cy="12" r="11" /><path d="M7 12.5l3.4 3.4L17 9" /></svg>}
             <p>{message.text}</p>
             {message.undo && <button type="button" className="ts-undo" onClick={undoPlan}>Undo</button>}
             <button type="button" aria-label="Close message" onClick={() => setMessage(null)}>×</button>
