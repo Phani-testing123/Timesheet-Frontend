@@ -6,6 +6,9 @@ const apiUrl = (process.env.NEXT_PUBLIC_API_URL || '').trim().replace(/\/+$/, ''
 // PDF reader, loaded only when a holiday PDF is imported. The PDF itself never leaves the browser.
 const PDFJS_URL = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build';
 
+// Usage log: Web app address of the private Google Sheet. Empty = nothing is sent and no notice is shown.
+const USAGE_SHEET_URL = '';
+
 // -------- browser storage keys --------
 const PROFILE_KEY = 'ts_profile_v1';
 const WEEKS_KEY = 'ts_weeks_v1'; // { "<monday>": { week_begin, week_end, days, exported } }
@@ -544,6 +547,27 @@ async function loadSharedHolidays(cached) {
   return { tag, holidays: Object.fromEntries(rows.filter((h) => h.selected).map((h) => [h.date, h.name])) };
 }
 
+// Adds one row (name and week only) to the usage sheet. An export never waits for it or fails because of it.
+function logExport(name, weekBegin, weekEnd) {
+  if (!USAGE_SHEET_URL) return;
+  fetch(USAGE_SHEET_URL, {
+    method: 'POST',
+    mode: 'no-cors',
+    keepalive: true,
+    body: JSON.stringify({ name: name.trim(), week_begin: weekBegin, week_end: weekEnd }),
+  }).catch(() => {});
+}
+// Vercel Web Analytics: anonymous visitor numbers, shown in the Vercel project under Analytics
+function startAnalytics() {
+  if (window.location.hostname === 'localhost' || document.querySelector('script[data-ts-analytics]')) return;
+  window.va = window.va || ((...args) => (window.vaq = window.vaq || []).push(args));
+  const script = document.createElement('script');
+  script.src = '/_vercel/insights/script.js';
+  script.defer = true;
+  script.dataset.tsAnalytics = '1';
+  document.head.appendChild(script);
+}
+
 // -------- styles --------
 const CSS = `
   body { margin: 0; background: #f3f5f8; }
@@ -620,6 +644,7 @@ const CSS = `
   .ts-x { width: 34px; height: 34px; flex: none; border: 0; border-radius: 6px; background: transparent; color: inherit; font-size: 20px !important; line-height: 1; cursor: pointer; }
   .ts-x:hover { background: rgb(74 53 0 / 0.1); }
   @keyframes ts-wish-in { from { transform: translateY(-8px); opacity: 0; } }
+  .ts .ts-notice { margin-top: 14px; font-size: 13px; color: var(--muted); text-align: right; }
   .ts-right { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
   .ts-side { display: flex; flex-direction: column; flex: 1; }
   .ts-left { font-size: 16px; }
@@ -765,6 +790,7 @@ export default function Timesheet() {
         console.error(err);
         setSharedError(!cached.holidays); // with an earlier copy, keep using it
       });
+    startAnalytics();
     fetch(`${apiUrl}/healthz`).catch(() => {}); // wakes the backend early so the export is quicker
   }, []);
 
@@ -879,6 +905,7 @@ export default function Timesheet() {
         new Blob([res.data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
         buildFilename(profile.employee_name, weekEnd)
       );
+      logExport(profile.employee_name, weekBegin, weekEnd);
       setMessage(
         saveWeek(true)
           ? { kind: 'ok', text: 'Exported and saved to the monthly summary.' }
@@ -1154,6 +1181,7 @@ export default function Timesheet() {
               <div><span>Regular</span> <strong>{fmtHours(Math.min(total, 40))}</strong></div>
               <div><span>Overtime</span> <strong>{fmtHours(Math.max(total - 40, 0))}</strong></div>
             </div>
+            {USAGE_SHEET_URL && <p className="ts-notice">When you export, your name, the week and the time are shared with Phani.</p>}
           </section>
 
           <div className="ts-right">
