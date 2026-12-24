@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import axios from 'axios';
 
 const apiUrl = (process.env.NEXT_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
@@ -9,6 +10,8 @@ const PDFJS_URL = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build'
 // -------- browser storage keys --------
 const PROFILE_KEY = 'ts_profile_v1';
 const WEEKS_KEY = 'ts_weeks_v1'; // { "<monday>": { week_begin, week_end, days, exported } }
+const THEME_KEY = 'ts_theme_v1'; // { theme: 'light' | 'dark' }
+const TOUR_KEY = 'ts_tour_v1'; // { seen: true } once played or closed
 const WISH_KEY = 'ts_wish_v1'; // { closed: wish the user closed, played: day the animation last ran }
 const LEAVE_KEY = 'ts_leave_v1'; // { "2026": { carry, added, usedBefore } }, carry null = last year's balance
 const SHARED_KEY = 'ts_shared_holidays_v1'; // last list read from the company PDF: { tag, holidays }
@@ -94,6 +97,13 @@ function greetingFor(now, name, thisWeek, unsaved) {
   else if (now.getDay() >= 1 && now.getDay() <= 3) text = 'Mark any leave as you go, and export at the end of the week.';
   else text = 'This week is ready to check and export.';
   return { title: who ? `${hello}, ${who}` : hello, text };
+}
+
+// Next day off from the company list (weekends skipped): { name, days } or null
+function nextHoliday(today, holidays) {
+  const date = Object.keys(holidays).sort().find((d) => d > today && parseYMDLocal(d).getDay() % 6 !== 0);
+  if (!date) return null;
+  return { name: holidays[date].replace(/\s*\(observed\)/i, ''), days: Math.round((parseYMDLocal(date) - parseYMDLocal(today)) / 86400000) };
 }
 
 // -------- holiday and new year wishes --------
@@ -460,7 +470,9 @@ function readStore(key) {
     return {};
   }
 }
+let storagePaused = false; // true during the tour, so sample data is never stored
 function writeStore(key, value) {
+  if (storagePaused) return true;
   try {
     localStorage.setItem(key, JSON.stringify(value));
     return true;
@@ -696,31 +708,45 @@ function startAnalytics() {
 
 // -------- styles --------
 const CSS = `
-  body { margin: 0; background: #f3f5f8; }
-  .ts { --ink: #17212e; --muted: #566372; --line: #dfe4ea; --line-strong: #b9c2cc; --accent: #0b5cad; --accent-dark: #084886; --soft: #f7f9fb;
-    min-height: 100vh; background: #f3f5f8; color: var(--ink); font: 14px/1.45 Inter, 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif; }
+  :root { --page: #f3f5f8; --card: #fff; --raised: #fff; --ink: #17212e; --muted: #566372; --hint: #6b7682; --line: #dfe4ea; --line-strong: #b9c2cc; --line-hover: #8d99a6;
+    --accent: #0b5cad; --accent-dark: #084886; --btn: #0b5cad; --btn-hover: #084886; --soft: #f7f9fb; --track: #e9edf1; --track-ink: #45515e; --track-hover: #dfe5ea;
+    --half: #ffe59a; --half-ink: #574000; --leave: #f9d0cd; --leave-ink: #7a1a13; --hol: #c5e9d0; --hol-ink: #0f4c27; --weekend: #e4e9ee; --good: #1b6b3a; --warn: #8a4600;
+    --bad: #b42318; --bad-bg: #fff6f5; --wish: #fff3d6; --wish-ink: #4a3500; }
+  :root[data-theme='dark'] { color-scheme: dark; --page: #11171e; --card: #1a222b; --raised: #435365; --ink: #e9eef3; --muted: #a6b3c0; --hint: #93a1ae; --line: #2c3742; --line-strong: #4a5865; --line-hover: #72818f;
+    --accent: #7fbcf5; --accent-dark: #e3f1ff; --btn: #1a69ba; --btn-hover: #155697; --soft: #222c37; --track: #29343f; --track-ink: #bcc8d3; --track-hover: #35424f;
+    --half: #5e4b10; --half-ink: #ffe9a8; --leave: #6d2b27; --leave-ink: #ffd8d4; --hol: #1f5535; --hol-ink: #ccf2d9; --weekend: #313c47; --good: #82d8a3; --warn: #f2b970;
+    --bad: #ff9d93; --bad-bg: #3a2122; --wish: #3b3217; --wish-ink: #ffebb8; }
+  ::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+  body { margin: 0; background: var(--page); }
+  .ts {
+    min-height: 100vh; background: var(--page); color: var(--ink); font: 14px/1.45 Inter, 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif; }
   .ts * { box-sizing: border-box; }
   .ts fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
   .ts h1, .ts h2, .ts p { margin: 0; }
   .ts button, .ts input { font: inherit; color: inherit; }
   .ts-wrap { max-width: 1160px; margin: 0 auto; padding: 0 24px; }
 
-  .ts-top { position: sticky; top: 0; z-index: 5; background: #fff; border-bottom: 1px solid var(--line); }
+  .ts-top { position: sticky; top: 0; z-index: 5; background: var(--card); border-bottom: 1px solid var(--line); }
   .ts-top .ts-wrap { min-height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
   .ts-top h1 { font-size: 18px; font-weight: 700; }
+  .ts-top h1 { margin-right: auto !important; }
+  .ts-tools { display: flex; align-items: center; gap: 4px; }
+  .ts-tool { min-height: 38px; min-width: 38px; padding: 0 12px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 7px; background: transparent; color: var(--accent) !important; font-weight: 600 !important; cursor: pointer; white-space: nowrap; }
+  .ts-tool.icon { padding: 0; color: var(--muted) !important; }
+  .ts-tool:hover { background: var(--track); }
   .ts-actions { display: flex; gap: 10px; }
 
   .ts-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 38px; padding: 0 14px; border: 1px solid var(--line-strong);
-    border-radius: 7px; background: #fff; font-weight: 600 !important; cursor: pointer; white-space: nowrap; transition: background 0.12s, border-color 0.12s; }
-  .ts-btn:hover { background: var(--soft); border-color: #8d99a6; }
-  .ts-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-  .ts-btn.primary:hover { background: var(--accent-dark); border-color: var(--accent-dark); }
+    border-radius: 7px; background: var(--card); font-weight: 600 !important; cursor: pointer; white-space: nowrap; transition: background 0.12s, border-color 0.12s; }
+  .ts-btn:hover { background: var(--soft); border-color: var(--line-hover); }
+  .ts-btn.primary { background: var(--btn); border-color: var(--btn); color: #fff; }
+  .ts-btn.primary:hover { background: var(--btn-hover); border-color: var(--btn-hover); }
   .ts-btn.icon { width: 38px; padding: 0; }
   .ts-btn:disabled, fieldset:disabled .ts-btn { opacity: 0.6; cursor: not-allowed; }
   .ts :focus-visible { outline: 2px solid var(--accent, #0b5cad); outline-offset: 2px; }
 
   .ts-main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; padding-top: 24px; padding-bottom: 56px; }
-  .ts-card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 22px 24px; min-width: 0; }
+  .ts-card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 22px 24px; min-width: 0; }
   .ts-card.wide { grid-column: 1 / -1; }
   .ts-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
   .ts-card h2 { font-size: 16px; font-weight: 700; }
@@ -728,28 +754,28 @@ const CSS = `
   .ts-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
   .ts-fields.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ts-field label { display: block; margin-bottom: 6px; font-size: 13px; font-weight: 600; color: var(--muted); }
-  .ts-input { width: 100%; height: 40px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 7px; background: #fff; }
-  .ts-input:hover { border-color: #8d99a6; }
-  .ts-input[aria-invalid='true'] { border-color: #b42318; background: #fff6f5; }
-  .ts-input::placeholder { color: #75808c; opacity: 1; }
-  .ts-error { margin-top: 5px !important; font-size: 13px; color: #b42318; }
+  .ts-input { width: 100%; height: 40px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--card); }
+  .ts-input:hover { border-color: var(--line-hover); }
+  .ts-input[aria-invalid='true'] { border-color: var(--bad); background: var(--bad-bg); }
+  .ts-input::placeholder { color: var(--hint); opacity: 1; }
+  .ts-error { margin-top: 5px !important; font-size: 13px; color: var(--bad); }
 
   .ts-range { font-size: 22px !important; letter-spacing: -0.01em; }
   .ts-status { display: inline-block; margin-top: 4px; font-size: 13px; color: var(--muted); }
-  .ts-status.dirty { color: #8a4600; font-weight: 600; }
-  .ts-seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 8px; background: #e9edf1; }
-  .ts-seg button { min-height: 32px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; font-size: 13px; font-weight: 600; color: #45515e; cursor: pointer; white-space: nowrap; }
-  .ts-seg button:hover { color: var(--ink); background: #dfe5ea; }
-  .ts-seg button[aria-pressed='true'] { background: #fff; color: var(--accent-dark); box-shadow: 0 1px 2px rgb(23 33 46 / 0.18); }
-  .ts-seg button.half[aria-pressed='true'] { background: #ffe59a; color: #574000; }
-  .ts-seg button.leave[aria-pressed='true'] { background: #f9d0cd; color: #7a1a13; }
-  .ts-seg button.holiday[aria-pressed='true'] { background: #c5e9d0; color: #0f4c27; }
+  .ts-status.dirty { color: var(--warn); font-weight: 600; }
+  .ts-seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 8px; background: var(--track); }
+  .ts-seg button { min-height: 32px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; font-size: 13px; font-weight: 600; color: var(--track-ink); cursor: pointer; white-space: nowrap; }
+  .ts-seg button:hover { color: var(--ink); background: var(--track-hover); }
+  .ts-seg button[aria-pressed='true'] { background: var(--raised); color: var(--accent-dark); box-shadow: 0 1px 2px rgb(23 33 46 / 0.18); }
+  .ts-seg button.half[aria-pressed='true'] { background: var(--half); color: var(--half-ink); }
+  .ts-seg button.leave[aria-pressed='true'] { background: var(--leave); color: var(--leave-ink); }
+  .ts-seg button.holiday[aria-pressed='true'] { background: var(--hol); color: var(--hol-ink); }
 
   .ts-days { margin-top: 20px; }
   .ts-day { display: grid; grid-template-columns: minmax(0, 1fr) auto 92px; align-items: center; gap: 16px; min-height: 62px; padding: 8px 0; border-top: 1px solid var(--line); }
   .ts-day-name { font-weight: 600; }
   .ts-day-name span { margin-left: 6px; font-weight: 400; color: var(--muted); }
-  .ts-day-note { font-size: 13px; color: #1b6b3a; }
+  .ts-day-note { font-size: 13px; color: var(--good); }
   .ts-day-note.today { color: var(--accent); }
   .ts-hours { position: relative; }
   .ts-hours .ts-input { padding-right: 30px; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; appearance: textfield; -moz-appearance: textfield; }
@@ -763,6 +789,16 @@ const CSS = `
   .ts-hello { grid-column: 1 / -1; min-width: 0; }
   .ts .ts-hello h2 { font-size: 26px; font-weight: 700; line-height: 1.25; letter-spacing: -0.015em; overflow-wrap: anywhere; }
   .ts .ts-hello p { margin-top: 2px; font-size: 15px; color: var(--muted); }
+  .ts-hello-side { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+  .ts-count { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+  .ts-count b { font-size: 40px; font-weight: 800; line-height: 1; letter-spacing: -0.03em; color: var(--accent); font-variant-numeric: tabular-nums; }
+  .ts-count span { color: var(--muted); line-height: 1.3; }
+  .ts-count strong { display: block; color: var(--ink); font-size: 15px; }
+  .ts-offer { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 16px 16px 16px 20px; border-radius: 10px; background: #0b3d78; color: #fff; }
+  .ts-offer p { flex: 1 1 260px; font-size: 15px; }
+  .ts-offer strong { display: block; font-size: 18px; }
+  .ts-offer .ts-btn { background: #ffd15c; border-color: #ffd15c; color: #2b2000; min-height: 42px; }
+  .ts-offer .ts-btn:hover { background: #ffdc85; }
   .ts-hello.with-review { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; }
   .ts-review-btn { background: #0b3d78 !important; border-color: #0b3d78 !important; color: #fff !important; min-height: 44px; padding: 0 18px; }
   .ts-review-btn:hover { background: #082d59 !important; }
@@ -776,17 +812,39 @@ const CSS = `
   .ts .ts-plan p { margin-top: 4px; color: var(--muted); }
   .ts .ts-plan p.when { color: var(--ink); font-weight: 600; }
   .ts-strip { display: flex; gap: 3px; margin: 16px 0; }
-  .ts-strip span { flex: 1 1 0; min-width: 0; padding: 6px 0; border-radius: 5px; text-align: center; font-size: 12px; line-height: 1.25; background: #e4e9ee; color: #45515e; }
+  .ts-strip span { flex: 1 1 0; min-width: 0; padding: 6px 0; border-radius: 5px; text-align: center; font-size: 12px; line-height: 1.25; background: var(--weekend); color: var(--track-ink); }
   .ts-strip b { display: block; font-size: 13px; font-variant-numeric: tabular-nums; }
-  .ts-strip .holiday { background: #c5e9d0; color: #0f4c27; }
-  .ts-strip .leave { background: #f9d0cd; color: #7a1a13; }
-  .ts-strip .booked { background: #f9d0cd; color: #7a1a13; opacity: 0.65; }
+  .ts-strip .holiday { background: var(--hol); color: var(--hol-ink); }
+  .ts-strip .leave { background: var(--leave); color: var(--leave-ink); }
+  .ts-strip .booked { background: var(--leave); color: var(--leave-ink); opacity: 0.65; }
   .ts-plan .ts-btn { margin-top: auto; }
-  .ts .ts-plan p.short { margin-bottom: 12px; font-size: 13px; color: #8a4600; }
+  .ts .ts-plan p.short { margin-bottom: 12px; font-size: 13px; color: var(--warn); }
   .ts-key { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 16px; font-size: 13px; color: var(--muted); }
   .ts-key i { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border-radius: 3px; vertical-align: -1px; }
   .ts-toast .ts-undo { width: auto; padding: 0 8px; font-size: 14px; font-weight: 700; text-decoration: underline; }
 
+  .ts-left b { display: inline-block; animation: ts-count-pop 0.35s ease-out; }
+  @keyframes ts-count-pop { from { transform: scale(1.35); color: var(--accent); } }
+  .ts-seg button { transition: background 0.25s, color 0.25s; }
+  .ts-tour { position: fixed; inset: 0; z-index: 40; overflow: hidden; }
+  .ts-tour-spot { position: absolute; top: 0; left: 0; border-radius: 14px; box-shadow: 0 0 0 3px #ffd15c, 0 0 0 200vmax rgb(8 14 22 / 0.66); transition: opacity 0.3s; }
+  .ts-tour.end { background: rgb(8 14 22 / 0.66); }
+  .ts-tour-card { position: absolute; z-index: 2; left: 50%; bottom: 20px; width: min(520px, calc(100vw - 24px)); transform: translateX(-50%); padding: 20px 22px; border-radius: 14px; background: var(--card); color: var(--ink); box-shadow: 0 20px 60px rgb(8 14 22 / 0.45); }
+  .ts-tour-card.top { top: 20px; bottom: auto; }
+  .ts-tour.end .ts-tour-card { top: 50%; bottom: auto; transform: translate(-50%, -50%); text-align: center; padding: 34px 28px 26px; }
+  .ts-tour.end .ts-tour-foot { justify-content: center; }
+  .ts-tour.end .ts-tour-dots { display: none; }
+  .ts-tour-text { animation: ts-tour-in 0.35s ease-out; }
+  @keyframes ts-tour-in { from { transform: translateY(8px); opacity: 0; } }
+  .ts .ts-tour h2 { font-size: 21px; font-weight: 700; line-height: 1.25; }
+  .ts .ts-tour.end h2 { font-size: 28px; }
+  .ts .ts-tour p { margin-top: 6px; text-wrap: balance; font-size: 16px; color: var(--muted); }
+  .ts-tour-foot { display: flex; align-items: center; gap: 10px; margin-top: 18px; }
+  .ts-tour-dots { display: flex; gap: 5px; margin-right: auto; }
+  .ts-tour-dots span { width: 26px; height: 5px; border-radius: 3px; overflow: hidden; background: var(--track-hover); }
+  .ts-tour-dots i { display: block; width: 0; height: 100%; background: var(--accent); }
+  .ts-tour-dots .done i { width: 100%; }
+  .ts-tour-dots .now i { animation: ts-progress linear forwards; }
   .ts-story { box-sizing: border-box; width: min(460px, 100vw); height: min(820px, 100dvh); max-width: none; max-height: none; padding: 0; border: 0; border-radius: 18px; overflow: hidden; color: #fff; background: #0b3d78; transition: background 0.5s; font: 16px/1.45 Inter, 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif; }
   .ts-story::backdrop { background: rgb(10 18 30 / 0.82); }
   .ts-story * { box-sizing: border-box; }
@@ -829,7 +887,7 @@ const CSS = `
   .ts-story-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
   .ts-story-actions button { min-height: 46px; padding: 0 20px; border: 1px solid #fff; border-radius: 8px; background: transparent; font-weight: 700; }
   .ts-story-actions button:first-child { background: #fff; color: #0b3d78; }
-  .ts-wish { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; padding: 14px 16px 14px 20px; border-radius: 10px; background: #fff3d6; color: #4a3500; animation: ts-wish-in 0.4s ease-out; }
+  .ts-wish { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; padding: 14px 16px 14px 20px; border-radius: 10px; background: var(--wish); color: var(--wish-ink); animation: ts-wish-in 0.4s ease-out; }
   .ts-wish-icon { flex: none; padding: 4px; border: 0; border-radius: 8px; background: transparent; font-size: 28px !important; line-height: 1; }
   button.ts-wish-icon { cursor: pointer; }
   button.ts-wish-icon:hover { background: rgb(74 53 0 / 0.1); }
@@ -843,11 +901,11 @@ const CSS = `
   .ts-side { display: flex; flex-direction: column; flex: 1; }
   .ts-left { font-size: 16px; }
   .ts-left b { font-size: 32px; line-height: 1.1; font-variant-numeric: tabular-nums; }
-  .ts-left.over { color: #b42318; }
+  .ts-left.over { color: var(--bad); }
   .ts .ts-leave-line { color: var(--muted); margin-top: 4px; }
   .ts-add { display: grid; grid-template-columns: 1fr auto; gap: 10px; margin-top: 16px; }
   .ts-add .ts-btn { min-height: 40px; }
-  .ts-dialog { width: min(440px, calc(100vw - 24px)); padding: 0; border: 0; border-radius: 12px; color: var(--ink); box-shadow: 0 24px 64px rgb(23 33 46 / 0.35); }
+  .ts-dialog { background: var(--card); width: min(440px, calc(100vw - 24px)); padding: 0; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); box-shadow: 0 24px 64px rgb(23 33 46 / 0.35); }
   .ts-dialog::backdrop { background: rgb(23 33 46 / 0.5); }
   .ts-dialog form { display: grid; gap: 18px; padding: 22px 24px; }
   .ts-dialog h2 { font-size: 18px; font-weight: 700; }
@@ -876,10 +934,10 @@ const CSS = `
   .ts-link { border: 0; padding: 4px 0; background: none; color: var(--accent) !important; font-weight: 600 !important; cursor: pointer; }
   .ts-link:hover { text-decoration: underline; }
   .ts-tag { display: inline-block; padding: 2px 9px; border-radius: 5px; font-size: 13px; font-weight: 600; }
-  .ts-tag.half { background: #ffe59a; color: #574000; }
-  .ts-tag.leave { background: #f9d0cd; color: #7a1a13; }
-  .ts-tag.holiday { background: #c5e9d0; color: #0f4c27; }
-  .ts-none { color: #6b7682; }
+  .ts-tag.half { background: var(--half); color: var(--half-ink); }
+  .ts-tag.leave { background: var(--leave); color: var(--leave-ink); }
+  .ts-tag.holiday { background: var(--hol); color: var(--hol-ink); }
+  .ts-none { color: var(--hint); }
   .ts-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 18px; }
   .ts-foot > div { display: flex; flex-wrap: wrap; gap: 10px; }
   .ts-foot p { font-size: 13px; color: var(--muted); }
@@ -909,7 +967,11 @@ const CSS = `
     .ts-card { padding: 18px 16px; }
     .ts-fields:not(.two) { grid-template-columns: minmax(0, 1fr); }
     .ts-top .ts-wrap { min-height: 54px; }
-    .ts-actions { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; padding: 12px; background: #fff; border-top: 1px solid var(--line); }
+    .ts-hello-side, .ts-offer .ts-btn:not(.x) { width: 100%; }
+    .ts-offer { position: relative; }
+    .ts-offer .ts-x { position: absolute; top: 8px; right: 8px; }
+    .ts-offer p { flex-basis: 100%; padding-right: 32px; }
+    .ts-actions { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; padding: 12px; background: var(--card); border-top: 1px solid var(--line); }
     .ts-actions .ts-btn { flex: 1; min-height: 46px; }
     .ts-seg { display: flex; width: 100%; }
     .ts-seg button { flex: 1; min-height: 38px; padding: 0 6px; }
@@ -1008,6 +1070,106 @@ function YearReview({ data, name, onClose }) {
   );
 }
 
+// -------- guided tour --------
+// Shows the real page with sample data. The page is restored when it ends and nothing is stored meanwhile.
+const TOUR_SECONDS = 6;
+function Tour({ steps, onEnd }) {
+  const [at, setAt] = useState(0);
+  const spot = useRef(null);
+  const card = useRef(null);
+  const nextButton = useRef(null);
+  const confetti = useRef(null);
+  const step = steps[at];
+  const last = at === steps.length - 1;
+  const calm = useRef(false);
+  const go = (n) => setAt((i) => Math.min(steps.length - 1, Math.max(0, i + n)));
+
+  // actions of this step, scroll to its part of the page, and keep the spotlight on it
+  useEffect(() => {
+    calm.current = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const parts = () => [...document.querySelectorAll(`[data-tour="${step.target}"]`)].map((el) => el.getBoundingClientRect());
+    const box = () => {
+      const all = parts();
+      if (!all.length) return null;
+      const left = Math.min(...all.map((r) => r.left));
+      const top = Math.min(...all.map((r) => r.top));
+      return { left, top, width: Math.max(...all.map((r) => r.right)) - left, height: Math.max(...all.map((r) => r.bottom)) - top };
+    };
+    const first = box();
+    if (first && !step.fixed) window.scrollTo({ top: first.top + window.scrollY - 84, behavior: calm.current ? 'auto' : 'smooth' });
+    const timers = step.run.map(([ms, fn]) => setTimeout(fn, calm.current ? 0 : ms));
+    let frame = 0;
+    const follow = () => {
+      const r = step.target ? box() : null;
+      const s = spot.current;
+      const c = card.current;
+      if (s && c) {
+        const pad = 8;
+        s.style.opacity = r ? 1 : 0;
+        if (r) {
+          s.style.transform = `translate(${r.left - pad}px, ${r.top - pad}px)`;
+          s.style.width = `${r.width + pad * 2}px`;
+          s.style.height = `${r.height + pad * 2}px`;
+        }
+        const h = c.offsetHeight;
+        c.classList.toggle('top', Boolean(r) && r.top + r.height > window.innerHeight - h - 32 && r.top > h + 40);
+      }
+      frame = requestAnimationFrame(follow);
+    };
+    follow();
+    nextButton.current?.focus({ preventScroll: true });
+    return () => {
+      timers.forEach(clearTimeout);
+      cancelAnimationFrame(frame);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [at]);
+
+  useEffect(() => {
+    if (!last || !confetti.current || calm.current) return;
+    return playFestive(confetti.current, 'confetti', () => {});
+  }, [last]);
+
+  return (
+    <div
+      className={`ts-tour${last ? ' end' : ''}`}
+      role="dialog"
+      aria-modal="true"
+      aria-label="How it works"
+      data-testid="tour"
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') onEnd();
+        if (e.key === 'ArrowRight' && !last) go(1);
+        if (e.key === 'ArrowLeft') go(-1);
+      }}
+    >
+      <div ref={spot} className="ts-tour-spot" aria-hidden="true" />
+      {last && <canvas ref={confetti} className="ts-fx" aria-hidden="true" />}
+      <div ref={card} className="ts-tour-card">
+        <div aria-live="polite" key={at} className="ts-tour-text">
+          <h2>{step.title}</h2>
+          <p>{step.text}</p>
+        </div>
+        <div className="ts-tour-foot">
+          <div className="ts-tour-dots" aria-hidden="true">
+            {steps.map((_, i) => (
+              <span key={i} className={i < at ? 'done' : i === at ? 'now' : undefined}>
+                <i style={{ animationDuration: `${TOUR_SECONDS}s` }} onAnimationEnd={() => i === at && !last && go(1)} />
+              </span>
+            ))}
+          </div>
+          {!last && <button type="button" className="ts-btn" onClick={onEnd}>Skip</button>}
+          {last && <button type="button" className="ts-btn" onClick={() => setAt(0)}>Play again</button>}
+          <button ref={nextButton} type="button" className="ts-btn primary" onClick={() => (last ? onEnd() : go(1))}>{last ? 'Start my timesheet' : 'Next'}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Runs before the page is painted, so a dark page does not flash white first
+const THEME_SCRIPT = `try{if(JSON.parse(localStorage.getItem('${THEME_KEY}')).theme==='dark')document.documentElement.dataset.theme='dark'}catch(e){}`;
+
 export default function Timesheet() {
   const [hydrated, setHydrated] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -1033,6 +1195,12 @@ export default function Timesheet() {
   const [planDays, setPlanDays] = useState(4); // leave days to use in the planner
   const [morePlans, setMorePlans] = useState(false);
   const [showReview, setShowReview] = useState(false);
+  const [theme, setTheme] = useState('light');
+  const [touring, setTouring] = useState(false);
+  const [offerTour, setOfferTour] = useState(false);
+  const beforeTour = useRef(null);
+  const pageRef = useRef(null);
+  const [, setNow] = useState(0); // new day: refresh the countdown and greeting when the page is opened again
   const typing = useRef(false);
 
   const [month, setMonth] = useState('');
@@ -1062,6 +1230,8 @@ export default function Timesheet() {
     setWeekBegin(monday);
     setDays(wks[monday]?.days ?? buildDays(monday, hol));
     setMonth(dateToYMD(new Date()).slice(0, 7));
+    setTheme(readStore(THEME_KEY).theme === 'dark' ? 'dark' : 'light');
+    setOfferTour(!p.employee_name && !readStore(TOUR_KEY).seen);
     setHydrated(true);
     loadSharedHolidays(cached)
       .then((result) => {
@@ -1219,6 +1389,111 @@ export default function Timesheet() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing]);
 
+  useEffect(() => {
+    const refresh = () => document.visibilityState === 'visible' && setNow(Date.now());
+    document.addEventListener('visibilitychange', refresh);
+    return () => document.removeEventListener('visibilitychange', refresh);
+  }, []);
+
+  // -------- dark mode: spreads out from the button where the browser can do that --------
+  const toggleTheme = (e) => {
+    const next = theme === 'dark' ? 'light' : 'dark';
+    writeStore(THEME_KEY, { theme: next });
+    const apply = () => {
+      if (next === 'dark') document.documentElement.dataset.theme = 'dark';
+      else delete document.documentElement.dataset.theme;
+      flushSync(() => setTheme(next));
+    };
+    if (!document.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return apply();
+    const r = e.currentTarget.getBoundingClientRect();
+    const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
+    const radius = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+    document.startViewTransition(apply).ready.then(() => {
+      document.documentElement.animate(
+        { clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
+        { duration: 550, easing: 'ease-in-out', pseudoElement: '::view-transition-new(root)' }
+      );
+    }).catch(() => {});
+  };
+
+  // -------- guided tour --------
+  const startTour = () => {
+    beforeTour.current = { profile, weeks, leave, days, dirty, weekBegin, month, planDays, morePlans };
+    storagePaused = true;
+    const monday = relativeMonday(0);
+    setProfile({ employee_name: 'Asha Rao', designation: 'QA Engineer', rbi_email: 'asha@example.com', tiu_email: 'asha.rao@example.com' });
+    setWeeks({});
+    setLeave({ [monday.slice(0, 4)]: { carry: 0, added: 18, usedBefore: 0 } });
+    setWeekBegin(monday);
+    setDays(buildDays(monday, holidays));
+    setDirty(true);
+    setMorePlans(false);
+    setPlaying(false);
+    setMessage(null);
+    setShowMissing(false);
+    setTouring(true);
+  };
+  const endTour = () => {
+    const b = beforeTour.current;
+    setProfile(b.profile);
+    setWeeks(b.weeks);
+    setLeave(b.leave);
+    setWeekBegin(b.weekBegin);
+    setDays(b.dirty || b.weeks[b.weekBegin] ? b.days : buildDays(b.weekBegin, holidays));
+    setDirty(b.dirty);
+    setMonth(b.month);
+    setPlanDays(b.planDays);
+    setMorePlans(b.morePlans);
+    setTouring(false);
+    storagePaused = false;
+    closeTourOffer();
+    window.scrollTo({ top: 0 });
+  };
+  const closeTourOffer = () => {
+    writeStore(TOUR_KEY, { seen: true });
+    setOfferTour(false);
+  };
+  useEffect(() => {
+    // the page behind the tour cannot be clicked or reached with the keyboard
+    if (touring) pageRef.current?.setAttribute('inert', '');
+    else pageRef.current?.removeAttribute('inert');
+  }, [touring]);
+  useEffect(() => () => { storagePaused = false; }, []);
+  // sample changes: the first two working days after Monday become a leave day and a half day
+  const tourMark = (nth, type) => setDays((prev) => {
+    const open = prev.map((d, i) => i).filter((i) => i > 0 && holidays[prev[i].work_date] === undefined);
+    return prev.map((d, i) => (i === open[nth] ? makeDay(d.work_date, type) : d));
+  });
+  const tourPlan = touring ? planBreaks(4, dateToYMD(new Date()), holidays, {})[0] : null;
+  const tourSteps = [
+    {
+      target: 'week',
+      title: 'Your week is already filled in',
+      text: 'Tap only what changed. Leave sets the day to 0 hours, and holidays are marked for you.',
+      run: [[0, () => { tourMark(0, 'work'); tourMark(1, 'work'); setPlanDays(1); }], [1600, () => tourMark(0, 'leave')]],
+    },
+    {
+      target: 'leave',
+      title: 'Your leave counts itself',
+      text: 'A leave day takes 1 day off your balance, and a half day takes 0.5.',
+      run: [[0, () => { tourMark(0, 'leave'); tourMark(1, 'work'); }], [1800, () => tourMark(1, 'half')]],
+    },
+    ...(tourPlan ? [{
+      target: 'planner',
+      title: `Get ${tourPlan.cells.length} days off for 4 leave days`,
+      text: 'The leave planner finds the best days to take around holidays and weekends.',
+      run: [[0, () => setPlanDays(1)], [1300, () => setPlanDays(2)], [2100, () => setPlanDays(3)], [2900, () => setPlanDays(4)]],
+    }] : []),
+    {
+      target: 'export',
+      fixed: true,
+      title: 'One click, and it is ready',
+      text: 'Export Excel downloads your finished timesheet.',
+      run: [],
+    },
+    { target: null, fixed: true, title: "That's it!", text: 'That was sample data. Your own timesheet is just as you left it.', run: [] },
+  ];
+
   // -------- leave planner --------
   const plans = useMemo(
     () => (hydrated ? planBreaks(planDays, dateToYMD(new Date()), holidays, weeks) : []),
@@ -1341,7 +1616,7 @@ export default function Timesheet() {
   };
 
   const styles = <style dangerouslySetInnerHTML={{ __html: CSS }} />;
-  if (!hydrated) return <div className="ts">{styles}</div>;
+  if (!hydrated) return <div className="ts"><script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />{styles}</div>;
 
   const weekStatus = dirty ? 'Unsaved changes' : savedWeek ? (savedWeek.exported ? 'Exported' : 'Saved') : 'Not saved yet';
   const today = dateToYMD(new Date());
@@ -1351,6 +1626,7 @@ export default function Timesheet() {
   const thisMonday = relativeMonday(0);
   const greeting = greetingFor(new Date(), profile.employee_name, weeks[thisMonday], dirty && weekBegin === thisMonday);
   const wish = wishFor(today, holidays);
+  const upcoming = nextHoliday(today, holidays);
   const closeWish = () => {
     writeStore(WISH_KEY, { ...readStore(WISH_KEY), closed: wish.key });
     setPlaying(false);
@@ -1370,25 +1646,52 @@ export default function Timesheet() {
     <div className="ts">
       {styles}
       {playing && <canvas ref={fxCanvas} className="ts-fx" aria-hidden="true" data-testid="fx" />}
-      <fieldset disabled={loading}>
+      {touring && <Tour steps={tourSteps} onEnd={endTour} />}
+      <fieldset ref={pageRef} disabled={loading}>
         <header className="ts-top">
           <div className="ts-wrap">
             <h1>Timesheet</h1>
+            <div className="ts-tools">
+              <button type="button" className="ts-tool" onClick={startTour}>See how it works</button>
+              <button type="button" className="ts-tool icon" aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} title={theme === 'dark' ? 'Light mode' : 'Dark mode'} onClick={toggleTheme}>
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  {theme === 'dark'
+                    ? <><circle cx="12" cy="12" r="4.5" /><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></>
+                    : <path d="M20.5 14.2A8.5 8.5 0 1 1 9.8 3.5a7 7 0 0 0 10.7 10.7z" />}
+                </svg>
+              </button>
+            </div>
             <div className="ts-actions">
               <button type="button" className="ts-btn" onClick={handleSave}>Save week</button>
-              <button type="button" className="ts-btn primary" onClick={handleExport}>{loading ? 'Exporting…' : 'Export Excel'}</button>
+              <button type="button" data-tour="export" className="ts-btn primary" onClick={handleExport}>{loading ? 'Exporting…' : 'Export Excel'}</button>
             </div>
           </div>
         </header>
 
         <main className="ts-wrap ts-main">
-          <section className={`ts-hello${review ? ' with-review' : ''}`}>
+          <section className="ts-hello with-review">
             <div data-testid="greeting">
               <h2>{greeting.title}</h2>
               <p>{greeting.text}</p>
             </div>
-            {review && <button type="button" className="ts-btn ts-review-btn" onClick={() => setShowReview(true)}>My <b>{reviewFor}</b> in review</button>}
+            <div className="ts-hello-side">
+              {upcoming && (
+                <div className="ts-count" data-testid="countdown">
+                  <b>{upcoming.days}</b>
+                  <span>{upcoming.days === 1 ? 'day' : 'days'} to <strong>{upcoming.name}</strong></span>
+                </div>
+              )}
+              {review && <button type="button" className="ts-btn ts-review-btn" onClick={() => setShowReview(true)}>My <b>{reviewFor}</b> in review</button>}
+            </div>
           </section>
+
+          {offerTour && (
+            <section className="ts-offer" aria-label="New here?" data-testid="offer">
+              <p><strong>New here?</strong> See how it works in 30 seconds, with sample data.</p>
+              <button type="button" className="ts-btn" onClick={startTour}>Play the tour</button>
+              <button type="button" className="ts-x" aria-label="Close tour offer" title="Close" onClick={closeTourOffer}>×</button>
+            </section>
+          )}
 
           {wish && wish.key !== closedWish && (
             <section className="ts-wish" aria-label="Wishes" data-testid="wish">
@@ -1461,7 +1764,7 @@ export default function Timesheet() {
               ))}
             </div>
 
-            <div className="ts-days">
+            <div className="ts-days" data-tour="week">
               {days.map((d, i) => (
                 <div key={d.work_date} className="ts-day" data-testid={`day-${WEEKDAYS[i]}`}>
                   <div>
@@ -1501,7 +1804,7 @@ export default function Timesheet() {
                 </div>
               ))}
             </div>
-            <div className="ts-total" data-testid="week-total">
+            <div className="ts-total" data-testid="week-total" data-tour="week">
               <div><span>Total</span> <strong>{fmtHours(total)}</strong></div>
               <div><span>Regular</span> <strong>{fmtHours(Math.min(total, 40))}</strong></div>
               <div><span>Overtime</span> <strong>{fmtHours(Math.max(total - 40, 0))}</strong></div>
@@ -1510,7 +1813,7 @@ export default function Timesheet() {
 
           <div className="ts-right">
             {/* ---------- Leave ---------- */}
-            <section className="ts-card" data-testid="leave">
+            <section className="ts-card" data-testid="leave" data-tour="leave">
               <div className="ts-head">
                 <h2>My leave {leaveYear}</h2>
                 {balance && <button type="button" className="ts-btn" onClick={() => openLeaveForm(leaveYear, balance)}>Edit</button>}
@@ -1518,7 +1821,7 @@ export default function Timesheet() {
               {balance ? (
                 <>
                   <div className={`ts-left${balance.left < 0 ? ' over' : ''}`}>
-                    <b>{fmtHours(Math.abs(balance.left))}</b> {Math.abs(balance.left) === 1 ? 'day' : 'days'} {balance.left < 0 ? 'over your leave' : 'left'}
+                    <b key={balance.left}>{fmtHours(Math.abs(balance.left))}</b> {Math.abs(balance.left) === 1 ? 'day' : 'days'} {balance.left < 0 ? 'over your leave' : 'left'}
                   </div>
                   <p className="ts-leave-line">Total {fmtHours(balance.total)}, used {fmtHours(balance.used)}</p>
                   <form className="ts-add" onSubmit={(e) => submitAddLeave(e, leaveYear, balance)}>
@@ -1580,7 +1883,7 @@ export default function Timesheet() {
 
           {/* ---------- Leave planner ---------- */}
           {plans.length > 0 && (
-            <section className="ts-card wide" data-testid="planner">
+            <section className="ts-card wide" data-testid="planner" data-tour="planner">
               <div className="ts-head">
                 <div className="ts-plan-head">
                   <h2>Leave planner</h2>
@@ -1615,9 +1918,9 @@ export default function Timesheet() {
               </div>
               <div className="ts-foot">
                 <div className="ts-key" style={{ marginTop: 0 }}>
-                  <span><i style={{ background: '#f9d0cd' }} />Your leave</span>
-                  <span><i style={{ background: '#c5e9d0' }} />Holiday</span>
-                  <span><i style={{ background: '#e4e9ee' }} />Weekend</span>
+                  <span><i style={{ background: 'var(--leave)' }} />Your leave</span>
+                  <span><i style={{ background: 'var(--hol)' }} />Holiday</span>
+                  <span><i style={{ background: 'var(--weekend)' }} />Weekend</span>
                 </div>
                 {plans.length > 3 && <button type="button" className="ts-link" onClick={() => setMorePlans((v) => !v)}>{morePlans ? 'Show fewer' : 'Show more'}</button>}
               </div>
