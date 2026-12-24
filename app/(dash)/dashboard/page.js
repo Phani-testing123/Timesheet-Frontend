@@ -757,18 +757,22 @@ function startAnalytics() {
 
 // -------- styles --------
 const CSS = `
-  :root { --page: #f3f5f8; --card: #fff; --raised: #fff; --ink: #17212e; --muted: #566372; --hint: #6b7682; --line: #dfe4ea; --line-strong: #b9c2cc; --line-hover: #8d99a6;
+  :root { --page: #eaeff5; --card: #fff; --raised: #fff; --ink: #17212e; --muted: #566372; --hint: #6b7682; --line: #dfe4ea; --line-strong: #b9c2cc; --line-hover: #8d99a6;
     --accent: #0b5cad; --accent-dark: #084886; --btn: #0b5cad; --btn-hover: #084886; --soft: #f7f9fb; --track: #e9edf1; --track-ink: #45515e; --track-hover: #dfe5ea;
     --half: #ffe59a; --half-ink: #574000; --leave: #f9d0cd; --leave-ink: #7a1a13; --hol: #c5e9d0; --hol-ink: #0f4c27; --weekend: #e4e9ee; --good: #1b6b3a; --warn: #8a4600;
-    --bad: #b42318; --bad-bg: #fff6f5; --wish: #fff3d6; --wish-ink: #4a3500; }
+    --bad: #b42318; --bad-bg: #fff6f5; --wish: #fff3d6; --wish-ink: #4a3500;
+    --m-work: #1f74c9; --m-over: #0a3a70; --m-leave: #df6257; --m-half: #e2a91b; --m-hol: #35a062; --m-none: #cfd7e0; --navy: #0b3d78; --navy-hover: #0f4c94;
+    --shadow: 0 1px 2px rgb(16 42 76 / 0.07), 0 10px 28px -10px rgb(16 42 76 / 0.16); --shadow-up: 0 2px 4px rgb(16 42 76 / 0.08), 0 20px 40px -12px rgb(16 42 76 / 0.28); }
   :root[data-theme='dark'] { color-scheme: dark; --page: #11171e; --card: #1a222b; --raised: #435365; --ink: #e9eef3; --muted: #a6b3c0; --hint: #93a1ae; --line: #2c3742; --line-strong: #4a5865; --line-hover: #72818f;
     --accent: #7fbcf5; --accent-dark: #e3f1ff; --btn: #1a69ba; --btn-hover: #155697; --soft: #222c37; --track: #29343f; --track-ink: #bcc8d3; --track-hover: #35424f;
     --half: #5e4b10; --half-ink: #ffe9a8; --leave: #6d2b27; --leave-ink: #ffd8d4; --hol: #1f5535; --hol-ink: #ccf2d9; --weekend: #313c47; --good: #82d8a3; --warn: #f2b970;
-    --bad: #ff9d93; --bad-bg: #3a2122; --wish: #3b3217; --wish-ink: #ffebb8; }
+    --bad: #ff9d93; --bad-bg: #3a2122; --wish: #3b3217; --wish-ink: #ffebb8;
+    --m-work: #4f9fea; --m-over: #b5dbff; --m-leave: #e5766b; --m-half: #dcae37; --m-hol: #49b777; --m-none: #3d4a57; --navy: #143f73; --navy-hover: #1a4f8e;
+    --shadow: 0 0 0 1px #28333e, 0 10px 28px -10px rgb(0 0 0 / 0.5); --shadow-up: 0 0 0 1px #3a4855, 0 20px 40px -12px rgb(0 0 0 / 0.7); }
   ::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
   body { margin: 0; background: var(--page); }
   .ts {
-    min-height: 100vh; background: var(--page); color: var(--ink); font: 14px/1.45 Inter, 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif; }
+    min-height: 100vh; overflow-x: clip; background: var(--page); color: var(--ink); font: 14px/1.45 Inter, 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif; }
   .ts * { box-sizing: border-box; }
   .ts fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
   .ts h1, .ts h2, .ts p { margin: 0; }
@@ -777,8 +781,7 @@ const CSS = `
 
   .ts-top { position: sticky; top: 0; z-index: 5; background: var(--card); border-bottom: 1px solid var(--line); }
   .ts-top .ts-wrap { min-height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-  .ts-top h1 { font-size: 18px; font-weight: 700; }
-  .ts-top h1 { margin-right: auto !important; }
+  .ts-top h1 { display: flex; align-items: center; gap: 11px; margin-right: auto !important; font-size: 19px; font-weight: 700; letter-spacing: -0.01em; }
   .ts-tools { display: flex; align-items: center; gap: 4px; }
   .ts-tool { min-height: 38px; min-width: 38px; padding: 0 12px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 7px; background: transparent; color: var(--accent) !important; font-weight: 600 !important; cursor: pointer; white-space: nowrap; }
   .ts-tool.icon { padding: 0; color: var(--muted) !important; }
@@ -786,52 +789,72 @@ const CSS = `
   .ts-actions { display: flex; gap: 10px; }
 
   .ts-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 38px; padding: 0 14px; border: 1px solid var(--line-strong);
-    border-radius: 7px; background: var(--card); font-weight: 600 !important; cursor: pointer; white-space: nowrap; transition: background 0.12s, border-color 0.12s; }
+    border-radius: 10px; background: var(--card); font-weight: 600 !important; cursor: pointer; white-space: nowrap; transition: background 0.15s, border-color 0.15s, box-shadow 0.15s, transform 0.1s; }
+  .ts-btn:active { transform: scale(0.97); }
   .ts-btn:hover { background: var(--soft); border-color: var(--line-hover); }
-  .ts-btn.primary { background: var(--btn); border-color: var(--btn); color: #fff; }
+  .ts-btn.primary { background: var(--btn); border-color: var(--btn); color: #fff; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22), 0 4px 12px -4px rgb(11 92 173 / 0.6); }
   .ts-btn.primary:hover { background: var(--btn-hover); border-color: var(--btn-hover); }
   .ts-btn.icon { width: 38px; padding: 0; }
   .ts-btn:disabled, fieldset:disabled .ts-btn { opacity: 0.6; cursor: not-allowed; }
   .ts :focus-visible { outline: 2px solid var(--accent, #0b5cad); outline-offset: 2px; }
 
   .ts-main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; padding-top: 24px; padding-bottom: 56px; }
-  .ts-card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 22px 24px; min-width: 0; }
+  .ts-card { background: var(--card); border-radius: 18px; padding: 24px 26px; min-width: 0; box-shadow: var(--shadow); }
   .ts-card.wide { grid-column: 1 / -1; }
   .ts-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
-  .ts-card h2 { font-size: 16px; font-weight: 700; }
+  .ts-card h2 { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; }
 
   .ts-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
   .ts-fields.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ts-field label { display: block; margin-bottom: 6px; font-size: 13px; font-weight: 600; color: var(--muted); }
-  .ts-input { width: 100%; height: 40px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--card); }
+  .ts-input { width: 100%; height: 42px; padding: 0 13px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--card); transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  .ts-input:focus { outline: none !important; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 24%, transparent); }
   .ts-input:hover { border-color: var(--line-hover); }
   .ts-input[aria-invalid='true'] { border-color: var(--bad); background: var(--bad-bg); }
   .ts-input::placeholder { color: var(--hint); opacity: 1; }
   .ts-error { margin-top: 5px !important; font-size: 13px; color: var(--bad); }
 
-  .ts-range { font-size: 22px !important; letter-spacing: -0.01em; }
+  .ts-range { font-size: 24px !important; letter-spacing: -0.02em !important; }
   .ts-status { display: inline-block; margin-top: 4px; font-size: 13px; color: var(--muted); }
   .ts-status.dirty { color: var(--warn); font-weight: 600; }
-  .ts-seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 8px; background: var(--track); }
-  .ts-seg button { min-height: 32px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; font-size: 13px; font-weight: 600; color: var(--track-ink); cursor: pointer; white-space: nowrap; }
-  .ts-seg button:hover { color: var(--ink); background: var(--track-hover); }
-  .ts-seg button[aria-pressed='true'] { background: var(--raised); color: var(--accent-dark); box-shadow: 0 1px 2px rgb(23 33 46 / 0.18); }
-  .ts-seg button.half[aria-pressed='true'] { background: var(--half); color: var(--half-ink); }
-  .ts-seg button.leave[aria-pressed='true'] { background: var(--leave); color: var(--leave-ink); }
-  .ts-seg button.holiday[aria-pressed='true'] { background: var(--hol); color: var(--hol-ink); }
+  .ts-seg { position: relative; display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 3px; border-radius: 11px; background: var(--track); }
+  .ts-seg button { position: relative; min-height: 34px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; font-size: 13px; font-weight: 600; color: var(--track-ink); cursor: pointer; white-space: nowrap; transition: color 0.2s; }
+  .ts-seg button:hover { color: var(--ink); }
+  .ts-seg button[aria-pressed='true'] { color: var(--accent-dark); }
+  .ts-seg button.half[aria-pressed='true'] { color: var(--half-ink); }
+  .ts-seg button.leave[aria-pressed='true'] { color: var(--leave-ink); }
+  .ts-seg button.holiday[aria-pressed='true'] { color: var(--hol-ink);
+  }
+  .ts-seg::before { content: ""; position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / var(--n)); border-radius: 8px; background: var(--raised); box-shadow: 0 1px 3px rgb(16 42 76 / 0.22); transform: translateX(calc(var(--i) * 100%)); transition: transform 0.32s cubic-bezier(0.3, 1.25, 0.5, 1), background 0.25s;
+  }
+  .ts-seg.off::before { opacity: 0; }
+  .ts-seg.half::before { background: var(--half); }
+  .ts-seg.leave::before { background: var(--leave); }
+  .ts-seg.holiday::before { background: var(--hol); }
 
   .ts-days { margin-top: 20px; }
-  .ts-day { display: grid; grid-template-columns: minmax(0, 1fr) auto 92px; align-items: center; gap: 16px; min-height: 62px; padding: 8px 0; border-top: 1px solid var(--line); }
-  .ts-day-name { font-weight: 600; }
-  .ts-day-name span { margin-left: 6px; font-weight: 400; color: var(--muted); }
-  .ts-day-note { font-size: 13px; color: var(--good); }
-  .ts-day-note.today { color: var(--accent); }
+  .ts-day { display: grid; grid-template-columns: minmax(0, 1fr) auto 92px; align-items: center; gap: 18px; min-height: 74px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .ts-day-name { display: flex; align-items: baseline; gap: 8px; font-size: 15px; font-weight: 700; line-height: 1.3; }
+  .ts-day-name span { font-size: 13px; font-weight: 500; color: var(--good); }
+  .ts .ts-day-name .today { color: var(--accent); }
+  .ts-day-main { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 14px; }
+  .ts-tile { width: 44px; border-radius: 10px; overflow: hidden; text-align: center; background: var(--soft); box-shadow: 0 0 0 1px var(--line), 0 3px 8px -3px rgb(16 42 76 / 0.25); }
+  .ts-tile i { display: block; padding: 2px 0; font-size: 11px; line-height: 14px; font-style: normal; font-weight: 700; color: #fff; background: #1a69ba; transition: background 0.25s; }
+  .ts-tile b { display: block; font-size: 19px; line-height: 28px; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .ts-tile.half i { background: #8a6200; }
+  .ts-tile.leave i { background: #b93d33; }
+  .ts-tile.holiday i { background: #1c7a43; }
+  .ts-bar { position: relative; height: 7px; margin-top: 8px; border-radius: 4px; overflow: hidden; background: var(--track); }
+  .ts-bar i { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: var(--m-work); transition: width 0.45s cubic-bezier(0.2, 0.8, 0.2, 1), background 0.25s; }
+  .ts-bar i.over { background: var(--m-over); }
+  .ts-bar i.half { background: var(--m-half); }
   .ts-hours { position: relative; }
   .ts-hours .ts-input { padding-right: 30px; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; appearance: textfield; -moz-appearance: textfield; }
   .ts-hours input::-webkit-inner-spin-button, .ts-hours input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
-  .ts-hours span { position: absolute; right: 12px; top: 0; line-height: 40px; color: var(--muted); pointer-events: none; }
-  .ts-total { display: flex; justify-content: flex-end; gap: 32px; padding-top: 16px; border-top: 1px solid var(--line-strong); }
-  .ts-total div { text-align: right; }
+  .ts-hours span { position: absolute; right: 12px; top: 0; line-height: 42px; color: var(--muted); pointer-events: none; }
+  .ts-total { display: flex; align-items: center; justify-content: flex-end; gap: 30px; padding-top: 18px; border-top: 1px solid var(--line-strong); }
+  .ts-total div { text-align: left; }
   .ts-remind { display: inline-flex; align-items: center; gap: 7px; margin-right: auto; }
   .ts .ts-remind-text { margin-top: 6px; color: var(--muted); }
   .ts-remind-h { margin-bottom: 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
@@ -843,35 +866,73 @@ const CSS = `
   .ts-remind-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .ts-remind-pick .ts-btn { display: grid; place-items: center; text-decoration: none; text-align: center; }
   .ts-total span { display: block; font-size: 13px; color: var(--muted); }
-  .ts-total strong { font-size: 20px; font-variant-numeric: tabular-nums; }
+  .ts-total strong { font-size: 24px; font-weight: 800; line-height: 1.2; letter-spacing: -0.02em; font-variant-numeric: tabular-nums;
+  }
+  .ts-total .ts-ring { position: relative; display: grid; align-content: center; width: 104px; height: 104px; text-align: center; }
+  .ts-ring span { order: 1; line-height: 1.2; }
+  .ts-ring strong { font-size: 28px; line-height: 1.1; }
+  .ts-ring svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+  .ts-ring circle { fill: none; stroke-width: 9; stroke: var(--track); }
+  .ts-ring .fill { stroke: var(--m-work); transition: stroke-dasharray 0.5s cubic-bezier(0.2, 0.8, 0.2, 1), stroke 0.25s; }
+  .ts-ring .over { stroke: var(--m-over); }
+  .ts-ring .half { stroke: var(--m-half); }
+  .ts-ring .leave { stroke: var(--m-leave); }
+  .ts-ring .holiday { stroke: var(--m-hol); }
 
-  .ts-hello { grid-column: 1 / -1; min-width: 0; }
-  .ts .ts-hello h2 { font-size: 26px; font-weight: 700; line-height: 1.25; letter-spacing: -0.015em; overflow-wrap: anywhere; }
-  .ts .ts-hello p { margin-top: 2px; font-size: 15px; color: var(--muted); }
-  .ts-hello-side { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+  .ts-hello { grid-column: 1 / -1; min-width: 0; position: relative; padding: 14px 0 62px; color: #fff; }
+  .ts .ts-hello h2 { font-size: 34px; font-weight: 800; line-height: 1.15; letter-spacing: -0.025em; overflow-wrap: anywhere; }
+  .ts .ts-hello p { margin-top: 6px; font-size: 16px; color: #fff; }
+  .ts-hello-side { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 22px; }
   .ts-count { display: flex; align-items: center; gap: 12px; min-height: 44px; }
-  .ts-count b { font-size: 40px; font-weight: 800; line-height: 1; letter-spacing: -0.03em; color: var(--accent); font-variant-numeric: tabular-nums; }
-  .ts-count span { color: var(--muted); line-height: 1.3; }
-  .ts-count strong { display: block; color: var(--ink); font-size: 15px; }
-  .ts-offer { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 16px 16px 16px 20px; border-radius: 10px; background: #0b3d78; color: #fff; }
+  .ts-count b { font-size: 54px; font-weight: 800; line-height: 1; letter-spacing: -0.04em; color: #ffd15c; font-variant-numeric: tabular-nums; }
+  .ts-count span { color: #fff; line-height: 1.3; }
+  .ts-count strong { display: block; font-size: 17px;
+  }
+  .ts-hello > :not(.ts-sky), .ts-main > :not(.ts-hello) { position: relative; z-index: 1; }
+  .ts-sky { position: absolute; top: -28px; bottom: -34px; left: 50%; width: 100vw; transform: translateX(-50%); overflow: hidden; background: linear-gradient(#0a4b93, #1b69b8 62%, #f3bd78 92%); --h1: #2f6ea6; --h2: #1d5288; --h3: #123c69; }
+  .ts-sky.day { background: linear-gradient(#0a529c, #1a6cb8 62%, #78b9e6 92%); --h1: #2c7a8f; --h2: #1e6274; --h3: #14495b; }
+  .ts-sky.evening { background: linear-gradient(#262262, #6b3070 60%, #ec8450 92%); --h1: #6a3566; --h2: #452652; --h3: #2a1a3d; }
+  .ts-sky.night { background: linear-gradient(#070e24, #12234c 65%, #2d4680 95%); --h1: #1f3363; --h2: #15254b; --h3: #0d1833; }
+  :root[data-theme='dark'] .ts-sky { filter: brightness(0.8); }
+  .ts-sky .orb { position: absolute; width: 60px; height: 60px; margin-left: -30px; border-radius: 50%; background: #ffe08a; box-shadow: 0 0 0 14px rgb(255 224 138 / 0.2), 0 0 70px 26px rgb(255 214 120 / 0.42); animation: ts-orb 1.4s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+  .ts-sky.evening .orb { background: #ffb765; box-shadow: 0 0 0 14px rgb(255 183 101 / 0.2), 0 0 70px 26px rgb(255 150 80 / 0.45); }
+  .ts-sky.night .orb { width: 46px; height: 46px; background: transparent; box-shadow: inset -13px -5px 0 0 #f4ecd2; transform: rotate(-18deg); animation: none; }
+  @keyframes ts-orb { from { transform: translateY(90px); } }
+  .ts-sky .star { position: absolute; width: 3px; height: 3px; border-radius: 50%; background: #fff; animation: ts-star 5s ease-in-out infinite; }
+  @keyframes ts-star { 50% { opacity: 0.25; } }
+  .ts-sky .cloud { position: absolute; width: 130px; fill: #fff; opacity: 0.2; animation: ts-cloud 70s ease-in-out infinite alternate; }
+  .ts-sky .cloud.a { left: 54%; top: 92px; }
+  .ts-sky .cloud.b { left: 72%; top: 22px; width: 100px; animation-duration: 95s; }
+  .ts-sky.night .cloud { opacity: 0.06; }
+  @keyframes ts-cloud { to { transform: translateX(-60px); } }
+  .ts-sky .hills { position: absolute; left: 0; bottom: 0; width: 100%; height: 96px; }
+  .ts-sky .h1 { fill: var(--h1); } .ts-sky .h2 { fill: var(--h2); } .ts-sky .h3 { fill: var(--h3); }
+  .ts-offer { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 18px 18px 18px 24px; border-radius: 18px; background: var(--navy); color: #fff; box-shadow: var(--shadow), inset 0 0 0 1px rgb(255 255 255 / 0.14); }
   .ts-offer p { flex: 1 1 260px; font-size: 15px; }
   .ts-offer strong { display: block; font-size: 18px; }
   .ts-offer .ts-btn { background: #ffd15c; border-color: #ffd15c; color: #2b2000; min-height: 42px; }
   .ts-offer .ts-btn:hover { background: #ffdc85; }
   .ts-hello.with-review { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; }
-  .ts-review-btn { background: #0b3d78 !important; border-color: #0b3d78 !important; color: #fff !important; min-height: 44px; padding: 0 18px; }
-  .ts-review-btn:hover { background: #082d59 !important; }
-  .ts-review-btn b { color: #ffd15c; }
+  .ts-review-btn { background: #fff !important; border-color: #fff !important; color: #0b3d78 !important; min-height: 46px; padding: 0 20px; }
+  .ts-review-btn:hover { background: #e4effb !important; }
+  .ts-review-btn b { color: #0b5cad; }
 
   .ts-plan-head p { color: var(--muted); margin-top: 3px; }
   .ts-plan-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-weight: 600; }
   .ts-plans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-  .ts-plan { display: flex; flex-direction: column; padding: 18px; border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
-  .ts-plan h3 { margin: 0; font-size: 26px; font-weight: 800; letter-spacing: -0.015em; line-height: 1.15; }
+  .ts-plan { display: flex; flex-direction: column; padding: 20px; border: 1px solid var(--line); border-radius: 14px; min-width: 0; transition: transform 0.2s, box-shadow 0.2s;
+  }
+  .ts-plan:hover { transform: translateY(-3px); box-shadow: var(--shadow-up); }
+  .ts-plan:first-child { background: var(--navy); border-color: var(--navy); color: #fff; }
+  .ts .ts-plan:first-child p, .ts .ts-plan:first-child p.when { color: #fff; }
+  .ts-plan:first-child h3 { color: #ffd15c; }
+  .ts-plan:first-child .ts-btn { background: #ffd15c; border-color: #ffd15c; color: #2b2000; }
+  .ts-plan:first-child .ts-btn:hover { background: #ffdc85; }
+  .ts-plan h3 { margin: 0; font-size: 32px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.1; }
   .ts .ts-plan p { margin-top: 4px; color: var(--muted); }
   .ts .ts-plan p.when { color: var(--ink); font-weight: 600; }
   .ts-strip { display: flex; gap: 3px; margin: 16px 0; }
-  .ts-strip span { flex: 1 1 0; min-width: 0; padding: 6px 0; border-radius: 5px; text-align: center; font-size: 12px; line-height: 1.25; background: var(--weekend); color: var(--track-ink); }
+  .ts-strip span { flex: 1 1 0; min-width: 0; padding: 7px 0; border-radius: 7px; text-align: center; font-size: 12px; line-height: 1.25; background: var(--weekend); color: var(--track-ink); }
   .ts-strip b { display: block; font-size: 13px; font-variant-numeric: tabular-nums; }
   .ts-strip .holiday { background: var(--hol); color: var(--hol-ink); }
   .ts-strip .leave { background: var(--leave); color: var(--leave-ink); }
@@ -882,11 +943,9 @@ const CSS = `
   .ts-key i { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border-radius: 3px; vertical-align: -1px; }
   .ts-toast .ts-undo { width: auto; padding: 0 8px; font-size: 14px; font-weight: 700; text-decoration: underline; }
 
-  .ts-left b { display: inline-block; animation: ts-count-pop 0.35s ease-out; }
   @keyframes ts-count-pop { from { transform: scale(1.35); color: var(--accent); } }
-  .ts-seg button { transition: background 0.25s, color 0.25s; }
   .ts-tour { position: fixed; inset: 0; z-index: 40; overflow: hidden; }
-  .ts-tour-spot { position: absolute; top: 0; left: 0; border-radius: 14px; box-shadow: 0 0 0 3px #ffd15c, 0 0 0 200vmax rgb(8 14 22 / 0.66); transition: opacity 0.3s; }
+  .ts-tour-spot { position: absolute; top: 0; left: 0; border-radius: 22px; box-shadow: 0 0 0 3px #ffd15c, 0 0 0 200vmax rgb(8 14 22 / 0.66); transition: opacity 0.3s; }
   .ts-tour.end { background: rgb(8 14 22 / 0.66); }
   .ts-tour-card { position: absolute; z-index: 2; left: 50%; bottom: 20px; width: min(520px, calc(100vw - 24px)); transform: translateX(-50%); padding: 20px 22px; border-radius: 14px; background: var(--card); color: var(--ink); box-shadow: 0 20px 60px rgb(8 14 22 / 0.45); }
   .ts-tour-card.top { top: 20px; bottom: auto; }
@@ -946,8 +1005,8 @@ const CSS = `
   .ts-story-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
   .ts-story-actions button { min-height: 46px; padding: 0 20px; border: 1px solid #fff; border-radius: 8px; background: transparent; font-weight: 700; }
   .ts-story-actions button:first-child { background: #fff; color: #0b3d78; }
-  .ts-wish { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; padding: 14px 16px 14px 20px; border-radius: 10px; background: var(--wish); color: var(--wish-ink); animation: ts-wish-in 0.4s ease-out; }
-  .ts-wish-icon { flex: none; padding: 4px; border: 0; border-radius: 8px; background: transparent; font-size: 28px !important; line-height: 1; }
+  .ts-wish { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; padding: 16px 18px 16px 22px; border-radius: 18px; box-shadow: var(--shadow); background: var(--wish); color: var(--wish-ink); animation: ts-wish-in 0.4s ease-out; }
+  .ts-wish-icon { flex: none; padding: 4px; border: 0; border-radius: 8px; background: transparent; font-size: 36px !important; line-height: 1; }
   button.ts-wish-icon { cursor: pointer; }
   button.ts-wish-icon:hover { background: rgb(74 53 0 / 0.1); }
   .ts-fx { position: fixed; inset: 0; z-index: 15; width: 100vw; height: 100vh; pointer-events: none; }
@@ -959,12 +1018,15 @@ const CSS = `
   .ts-right { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
   .ts-side { display: flex; flex-direction: column; flex: 1; }
   .ts-left { font-size: 16px; }
-  .ts-left b { font-size: 32px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .ts-left b { display: inline-block; animation: ts-count-pop 0.35s ease-out; font-size: 44px; font-weight: 800; line-height: 1; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
   .ts-left.over { color: var(--bad); }
-  .ts .ts-leave-line { color: var(--muted); margin-top: 4px; }
+  .ts .ts-leave-line { color: var(--muted); margin-top: 8px;
+  }
+  .ts-bar.big { height: 10px; margin-top: 14px; border-radius: 5px; }
+  .ts-bar.big i { border-radius: 5px; background: var(--m-hol); }
   .ts-add { display: grid; grid-template-columns: 1fr auto; gap: 10px; margin-top: 16px; }
   .ts-add .ts-btn { min-height: 40px; }
-  .ts-dialog { background: var(--card); width: min(440px, calc(100vw - 24px)); padding: 0; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); box-shadow: 0 24px 64px rgb(23 33 46 / 0.35); }
+  .ts-dialog { background: var(--card); width: min(440px, calc(100vw - 24px)); padding: 0; border: 1px solid var(--line); border-radius: 18px; color: var(--ink); box-shadow: 0 24px 64px rgb(23 33 46 / 0.35); }
   .ts-dialog::backdrop { background: rgb(23 33 46 / 0.5); }
   .ts-dialog form { display: grid; gap: 18px; padding: 22px 24px; }
   .ts-dialog h2 { font-size: 18px; font-weight: 700; }
@@ -972,27 +1034,31 @@ const CSS = `
   .ts-dialog footer { display: flex; justify-content: flex-end; gap: 10px; }
   .ts-list-head { display: flex; align-items: center; justify-content: space-between; min-height: 34px; padding-bottom: 6px; }
   .ts-list { list-style: none; margin: 0; padding: 0; flex: 1 1 0; min-height: 120px; overflow-y: auto; }
-  .ts-list li { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px; padding: 9px 0; border-top: 1px solid var(--line); }
+  .ts-list li { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 14px; padding: 11px 2px; border-top: 1px solid var(--line); }
   .ts-list strong { display: block; font-weight: 600; overflow-wrap: anywhere; }
   .ts-list span { font-size: 13px; color: var(--muted); }
   .ts-empty { padding-top: 14px; border-top: 1px solid var(--line); color: var(--muted); }
 
   .ts-month { display: flex; align-items: center; gap: 8px; }
   .ts-month strong { min-width: 140px; text-align: center; }
-  .ts-stats { display: grid; grid-template-columns: repeat(5, 1fr); border: 1px solid var(--line); border-radius: 8px; background: var(--soft); margin-bottom: 18px; }
-  .ts-stats > div { padding: 14px 18px; border-left: 1px solid var(--line); }
-  .ts-stats > div:first-child { border-left: 0; }
-  .ts-stats b { display: block; font-size: 24px; line-height: 1.2; font-variant-numeric: tabular-nums; }
-  .ts-stats span { font-size: 13px; color: var(--muted); }
+  .ts-stats { display: grid; grid-template-columns: repeat(5, 1fr); margin-bottom: 20px; }
+  .ts-stats > div { padding: 0 18px; border-left: 1px solid var(--line); }
+  .ts-stats > div:first-child { border-left: 0; padding-left: 0; }
+  .ts-stats b { display: block; font-size: 32px; font-weight: 800; line-height: 1.15; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+  .ts-stats span { font-size: 13px; color: var(--muted);
+  }
+  .ts-stats i { display: inline-block; width: 9px; height: 9px; margin-right: 7px; border-radius: 3px; }
+  .ts-mix { display: flex; gap: 3px; height: 14px; margin-bottom: 20px; border-radius: 7px; overflow: hidden; }
+  .ts-mix i { min-width: 0; transition: flex-grow 0.5s cubic-bezier(0.2, 0.8, 0.2, 1); }
   .ts-scroll { overflow-x: auto; }
   .ts-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
   .ts-table th { padding: 8px; font-size: 13px; font-weight: 600; color: var(--muted); text-align: center; border-bottom: 1px solid var(--line-strong); }
-  .ts-table td { height: 46px; padding: 4px 8px; text-align: center; border-bottom: 1px solid var(--line); }
+  .ts-table td { height: 50px; padding: 4px 8px; text-align: center; border-bottom: 1px solid var(--line); }
   .ts-table th:first-child, .ts-table td:first-child { text-align: left; white-space: nowrap; }
   .ts-table tbody tr:hover { background: var(--soft); }
   .ts-link { border: 0; padding: 4px 0; background: none; color: var(--accent) !important; font-weight: 600 !important; cursor: pointer; }
   .ts-link:hover { text-decoration: underline; }
-  .ts-tag { display: inline-block; padding: 2px 9px; border-radius: 5px; font-size: 13px; font-weight: 600; }
+  .ts-tag { display: inline-block; padding: 3px 10px; border-radius: 7px; font-size: 13px; font-weight: 600; }
   .ts-tag.half { background: var(--half); color: var(--half-ink); }
   .ts-tag.leave { background: var(--leave); color: var(--leave-ink); }
   .ts-tag.holiday { background: var(--hol); color: var(--hol-ink); }
@@ -1002,12 +1068,18 @@ const CSS = `
   .ts-foot p { font-size: 13px; color: var(--muted); }
 
   .ts-toast { position: fixed; z-index: 20; bottom: 24px; right: 24px; max-width: min(420px, calc(100vw - 32px)); display: flex; align-items: flex-start; gap: 10px;
-    padding: 12px 10px 12px 16px; border-radius: 8px; background: #17452a; color: #fff; box-shadow: 0 10px 30px rgb(23 33 46 / 0.25); overflow-wrap: anywhere; }
+    padding: 14px 12px 14px 18px; border-radius: 14px; background: #17452a; color: #fff; box-shadow: 0 10px 30px rgb(23 33 46 / 0.25); overflow-wrap: anywhere; }
   .ts-toast.error { background: #8f1d14; }
   .ts-toast p { flex: 1; padding-top: 2px; }
   .ts-toast button { border: 0; background: transparent; color: #fff; width: 26px; height: 26px; border-radius: 5px; font-size: 18px; line-height: 1; cursor: pointer; }
   .ts-toast button:hover { background: rgb(255 255 255 / 0.18); }
 
+  @media (min-width: 961px) and (max-width: 1130px) {
+    .ts-main { grid-template-columns: minmax(0, 1fr) 290px; }
+    .ts-day { gap: 12px; }
+    .ts-day-name { flex-wrap: wrap; gap: 0 8px; }
+    .ts-seg button { padding: 0 8px; }
+  }
   @media (max-width: 960px) {
     .ts-main { grid-template-columns: minmax(0, 1fr); }
     .ts-plans { grid-template-columns: minmax(0, 1fr); }
@@ -1020,8 +1092,15 @@ const CSS = `
     .ts-story { width: 100vw; height: 100dvh; border-radius: 0; }
     .ts-plan-pick, .ts-plan-pick .ts-seg { width: 100%; }
     .ts-review-btn { width: 100%; }
-    .ts .ts-hello h2 { font-size: 22px; }
-    .ts-hello { padding: 4px 4px 2px; }
+    .ts .ts-hello h2 { font-size: 27px; }
+    .ts-hello { padding: 8px 4px 58px; }
+    .ts-sky { top: -14px; bottom: -30px; }
+    .ts-sky .orb { left: 84% !important; bottom: 27% !important; width: 48px; height: 48px; }
+    .ts-sky .cloud { display: none; }
+    .ts .ts-hello p { max-width: 34ch; }
+    .ts-range { font-size: 20px !important; }
+    .ts-sky .hills { height: 74px; }
+    .ts-ring { margin-left: -4px; }
     .ts-main { gap: 12px; padding-top: 12px; padding-bottom: 96px; }
     .ts-card { padding: 18px 16px; }
     .ts-fields:not(.two) { grid-template-columns: minmax(0, 1fr); }
@@ -1032,24 +1111,80 @@ const CSS = `
     .ts-offer p { flex-basis: 100%; padding-right: 32px; }
     .ts-actions { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; padding: 12px; background: var(--card); border-top: 1px solid var(--line); }
     .ts-actions .ts-btn { flex: 1; min-height: 46px; }
-    .ts-seg { display: flex; width: 100%; }
-    .ts-seg button { flex: 1; min-height: 38px; padding: 0 6px; }
+    .ts-seg { display: grid; width: 100%; }
+    .ts-seg button { min-height: 38px; padding: 0 4px; }
     .ts-input { font-size: 16px !important; height: 42px; }
-    .ts-hours span { line-height: 42px; }
     .ts-day { grid-template-columns: minmax(0, 1fr) 92px; gap: 8px 12px; padding: 12px 0; }
     .ts-day .ts-seg { grid-column: 1 / -1; grid-row: 2; }
     .ts-total { justify-content: space-between; gap: 12px; flex-wrap: wrap; }
     .ts-remind { order: 1; width: 100%; min-height: 40px; }
     .ts-total div { text-align: left; }
-    .ts-stats { grid-template-columns: repeat(6, 1fr); }
-    .ts-stats > div { grid-column: span 2; padding: 12px; }
-    .ts-stats > div:nth-child(-n + 2) { grid-column: span 3; border-bottom: 1px solid var(--line); }
-    .ts-stats > div:nth-child(3) { border-left: 0; }
+    .ts-stats { grid-template-columns: 1fr 1fr; gap: 16px 0; }
+    .ts-stats > div:nth-child(odd) { padding-left: 0; border-left: 0; }
+    .ts-stats > div:last-child { grid-column: span 2; }
     .ts-table { min-width: 560px; }
     .ts-toast { bottom: 84px; right: 12px; left: 12px; max-width: none; }
   }
   @media (prefers-reduced-motion: reduce) { .ts-story, .ts-story * { transition: none !important; animation: none !important; } .ts * { transition: none !important; animation: none !important; } }
 `;
+
+const MONTH_PARTS = [
+  ['Total hours', 'hours'],
+  ['Days worked', 'worked', 'var(--m-work)'],
+  ['Leave days', 'leave', 'var(--m-leave)'],
+  ['Holidays', 'holidays', 'var(--m-hol)'],
+  ['Days not saved', 'missing', 'var(--m-none)'],
+];
+
+// Small calendar page: month on a strip in the colour of the day type, date below
+function DateTile({ ymd, type }) {
+  const [day, month] = formatDay(ymd).split(' ');
+  return <div className={`ts-tile ${type}`}><i>{month}</i><b>{day}</b></div>;
+}
+
+// Five parts, one per day. Work days fill up to 8 hours; leave and holidays show in their own colour.
+function WeekRing({ days }) {
+  const overtime = days.reduce((sum, d) => sum + (Number(d.hours) || 0), 0) > 40;
+  const R = 46.5;
+  const slot = (2 * Math.PI * R) / 5;
+  const part = slot - 5;
+  return (
+    <svg viewBox="0 0 104 104" aria-hidden="true">
+      {days.map((d, i) => {
+        const hours = Number(d.hours) || 0;
+        const share = d.type === 'leave' || d.type === 'holiday' ? 1 : Math.min(hours / 8, 1);
+        const ring = { cx: 52, cy: 52, r: R, strokeDashoffset: -(i * slot + 2.5) };
+        return (
+          <g key={i}>
+            <circle {...ring} strokeDasharray={`${part} 1000`} />
+            <circle {...ring} className={`fill ${overtime && hours > 8 ? 'over' : d.type}`} strokeDasharray={`${part * share} 1000`} />
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+// Sky behind the greeting: follows the clock on the employee's device
+function Sky({ hour }) {
+  const time = hour < 5 || hour >= 20 ? 'night' : hour < 11 ? 'morning' : hour < 17 ? 'day' : 'evening';
+  // 6:00 to 18:00 the sun crosses from left to right, highest at noon
+  const arc = Math.min(1, Math.max(0, (hour - 6) / 12));
+  const high = time === 'night' ? 0.85 : Math.sin(arc * Math.PI);
+  return (
+    <div className={`ts-sky ${time}`} aria-hidden="true">
+      {time === 'night' && [[6, 5], [15, 3], [24, 6], [33, 72], [41, 4], [49, 68], [57, 5], [66, 70], [72, 4], [81, 4], [90, 70], [96, 5]].map(([x, y], i) => <i key={x} className="star" style={{ left: `${x}%`, top: `${y}%`, animationDelay: `${i * 0.7}s` }} />)}
+      <div className="orb" style={{ left: `${time === 'night' ? 62 : 50 + arc * 16}%`, bottom: `${22 + high * 38}%` }} />
+      <svg className="cloud a" viewBox="0 0 120 40"><path d="M18 36a13 13 0 0 1 2-26 20 20 0 0 1 37-3 15 15 0 0 1 24 8 11 11 0 0 1 19 8 7 7 0 0 1-2 13z" /></svg>
+      <svg className="cloud b" viewBox="0 0 120 40"><path d="M18 36a13 13 0 0 1 2-26 20 20 0 0 1 37-3 15 15 0 0 1 24 8 11 11 0 0 1 19 8 7 7 0 0 1-2 13z" /></svg>
+      <svg className="hills" viewBox="0 0 1600 150" preserveAspectRatio="none">
+        <path className="h1" d="M0 92C120 50 210 40 330 74S560 118 700 62 930 20 1060 60s210 52 330 16 160-26 210-10v84H0z" />
+        <path className="h2" d="M0 112c140-34 260-30 400-4s250 16 380-14 240-32 380-2 280 26 440-12v70H0z" />
+        <path className="h3" d="M0 128c200-22 380-10 560 2s380 6 540-8 340-14 500 2v26H0z" />
+      </svg>
+    </div>
+  );
+}
 
 // Full-screen story: moves on by itself, tap or arrow keys to go back and forward
 function YearReview({ data, name, onClose }) {
@@ -1744,6 +1879,7 @@ export default function Timesheet() {
   const allHolidays = Object.entries(holidays).sort(([a], [b]) => a.localeCompare(b));
   const holidayList = showAllHolidays ? allHolidays : allHolidays.filter(([date]) => date.startsWith(holidayMonth));
 
+  const barMax = Math.max(8, ...days.map((d) => Number(d.hours) || 0)); // hour bars share one scale
   return (
     <div className="ts">
       <title>Timesheet</title>
@@ -1753,7 +1889,10 @@ export default function Timesheet() {
       <fieldset ref={pageRef} disabled={loading}>
         <header className="ts-top">
           <div className="ts-wrap">
-            <h1>Timesheet</h1>
+            <h1>
+              <svg viewBox="0 0 512 512" width="34" height="34" aria-hidden="true"><rect width="512" height="512" rx="120" fill="#0b5cad" /><g transform="translate(256 256) scale(1.22) translate(-256 -252)"><rect x="112" y="120" width="288" height="288" rx="44" fill="#fff" /><path d="M112 164a44 44 0 0 1 44-44h200a44 44 0 0 1 44 44v36H112z" fill="#ffd15c" /><path d="M184 96v48M328 96v48" stroke="#fff" strokeWidth="28" strokeLinecap="round" /><path d="M190 304l46 46 88-94" fill="none" stroke="#0b5cad" strokeWidth="40" strokeLinecap="round" strokeLinejoin="round" /></g></svg>
+              Timesheet
+            </h1>
             <div className="ts-tools">
               <button type="button" className="ts-tool" onClick={startTour}>See how it works</button>
               <button type="button" className="ts-tool icon" aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} title={theme === 'dark' ? 'Light mode' : 'Dark mode'} onClick={toggleTheme}>
@@ -1773,6 +1912,7 @@ export default function Timesheet() {
 
         <main className="ts-wrap ts-main">
           <section className="ts-hello with-review">
+            <Sky hour={new Date().getHours()} />
             <div data-testid="greeting">
               <h2>{greeting.title}</h2>
               <p>{greeting.text}</p>
@@ -1840,7 +1980,7 @@ export default function Timesheet() {
                 <h2 className="ts-range">Mon {formatDay(weekBegin)} to Fri {formatDay(weekEnd, true)}</h2>
                 <span data-testid="week-status" className={`ts-status${dirty ? ' dirty' : ''}`}>{weekStatus}</span>
               </div>
-              <div className="ts-seg">
+              <div className={`ts-seg${[-1, 0, 1].some((n) => weekBegin === relativeMonday(n)) ? '' : ' off'}`} style={{ '--n': 3, '--i': Math.max(0, [-1, 0, 1].findIndex((n) => weekBegin === relativeMonday(n))) }}>
                 {[['Last week', -1], ['This week', 0], ['Next week', 1]].map(([label, n]) => (
                   <button key={label} type="button" aria-pressed={weekBegin === relativeMonday(n)} onClick={() => openWeek(relativeMonday(n))}>
                     {label}
@@ -1870,13 +2010,22 @@ export default function Timesheet() {
             <div className="ts-days" data-tour="week">
               {days.map((d, i) => (
                 <div key={d.work_date} className="ts-day" data-testid={`day-${WEEKDAYS[i]}`}>
-                  <div>
-                    <div className="ts-day-name">{WEEKDAYS[i]}<span>{formatDay(d.work_date)}</span></div>
-                    {holidays[d.work_date] !== undefined
-                      ? <div className="ts-day-note">{holidays[d.work_date]}</div>
-                      : d.work_date === today && <div className="ts-day-note today">Today</div>}
+                  <div className="ts-day-main">
+                    <DateTile ymd={d.work_date} type={d.type} />
+                    <div>
+                      <div className="ts-day-name">
+                        {WEEKDAYS[i]}
+                        {holidays[d.work_date] !== undefined
+                          ? <span>{holidays[d.work_date]}</span>
+                          : d.work_date === today && <span className="today">Today</span>}
+                      </div>
+                      <div className="ts-bar" aria-hidden="true">
+                        {Number(d.hours) > 8 && <i className="over" style={{ width: `${(Number(d.hours) / barMax) * 100}%` }} />}
+                        <i className={d.type} style={{ width: `${(Math.min(Number(d.hours) || 0, 8) / barMax) * 100}%` }} />
+                      </div>
+                    </div>
                   </div>
-                  <div className="ts-seg">
+                  <div className={`ts-seg ${d.type}`} style={{ '--n': 4, '--i': Object.keys(DAY_TYPES).indexOf(d.type) }}>
                     {Object.entries(DAY_TYPES).map(([type, { label }]) => (
                       <button
                         key={type}
@@ -1912,7 +2061,7 @@ export default function Timesheet() {
                 <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9zM10 20.5h4" /></svg>
                 Friday reminder
               </button>
-              <div><span>Total</span> <strong>{fmtHours(total)}</strong></div>
+              <div className="ts-ring"><WeekRing days={days} /><span>Total</span> <strong>{fmtHours(total)}</strong></div>
               <div><span>Regular</span> <strong>{fmtHours(Math.min(total, 40))}</strong></div>
               <div><span>Overtime</span> <strong>{fmtHours(Math.max(total - 40, 0))}</strong></div>
             </div>
@@ -1930,6 +2079,7 @@ export default function Timesheet() {
                   <div className={`ts-left${balance.left < 0 ? ' over' : ''}`}>
                     <b key={balance.left}>{fmtHours(Math.abs(balance.left))}</b> {Math.abs(balance.left) === 1 ? 'day' : 'days'} {balance.left < 0 ? 'over your leave' : 'left'}
                   </div>
+                  <div className="ts-bar big" aria-hidden="true"><i style={{ width: `${balance.total > 0 ? Math.min(100, Math.max(0, (balance.left / balance.total) * 100)) : 0}%` }} /></div>
                   <p className="ts-leave-line">Total {fmtHours(balance.total)}, used {fmtHours(balance.used)}</p>
                   <form className="ts-add" onSubmit={(e) => submitAddLeave(e, leaveYear, balance)}>
                     <input
@@ -1977,6 +2127,7 @@ export default function Timesheet() {
                 <ul className="ts-list">
                   {holidayList.map(([date, name]) => (
                     <li key={date}>
+                      <DateTile ymd={date} type="holiday" />
                       <div>
                         <strong>{name}</strong>
                         <span>{parseYMDLocal(date).toLocaleDateString('en-GB', { weekday: 'short' })}, {formatDay(date, true)}</span>
@@ -1998,7 +2149,7 @@ export default function Timesheet() {
                 </div>
                 <div className="ts-plan-pick">
                   <span id="plan-label">Leave days to use</span>
-                  <div className="ts-seg" role="group" aria-labelledby="plan-label">
+                  <div className="ts-seg" role="group" aria-labelledby="plan-label" style={{ '--n': 5, '--i': planDays - 1 }}>
                     {[1, 2, 3, 4, 5].map((n) => (
                       <button key={n} type="button" aria-pressed={planDays === n} onClick={() => setPlanDays(n)}>{n}</button>
                     ))}
@@ -2045,15 +2196,15 @@ export default function Timesheet() {
               </div>
             </div>
 
+            <div className="ts-mix" aria-hidden="true">
+              {MONTH_PARTS.filter(([, key]) => key !== 'hours' && summary.totals[key] > 0).map(([label, key, colour]) => <i key={label} style={{ flex: `${summary.totals[key]} 0 0`, background: colour }} />)}
+            </div>
             <div className="ts-stats">
-              {[
-                ['Total hours', summary.totals.hours],
-                ['Days worked', summary.totals.worked],
-                ['Leave days', summary.totals.leave],
-                ['Holidays', summary.totals.holidays],
-                ['Days not saved', summary.totals.missing],
-              ].map(([label, value]) => (
-                <div key={label} data-testid={`stat-${label}`}><b>{fmtHours(value)}</b><span>{label}</span></div>
+              {MONTH_PARTS.map(([label, key, colour]) => (
+                <div key={label} data-testid={`stat-${label}`}>
+                  <b>{fmtHours(summary.totals[key])}</b>
+                  <span>{colour && <i style={{ background: colour }} />}{label}</span>
+                </div>
               ))}
             </div>
 
