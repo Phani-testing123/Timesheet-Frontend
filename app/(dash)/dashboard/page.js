@@ -372,7 +372,8 @@ function planBreaks(count, today, holidays, weeks) {
 }
 
 // -------- year in review --------
-// Uses only days saved in this browser, up to today. Returns null when nothing is saved for the year.
+// Uses only days saved in this browser, up to today. Returns null until enough weeks are saved for a good story.
+const REVIEW_MIN_WEEKS = 8;
 function reviewYear(weeks, year, today) {
   const r = { year, hours: 0, worked: 0, leave: 0, holidays: 0, weeks: 0, overtime: 0, longest: null, months: Array(12).fill(0), rest: null };
   const off = {};
@@ -393,7 +394,7 @@ function reviewYear(weeks, year, today) {
     r.overtime += Math.max(0, total - 40);
     if (!r.longest || total > r.longest.hours) r.longest = { monday: w.week_begin, hours: total };
   });
-  if (!r.weeks) return null;
+  if (r.weeks < REVIEW_MIN_WEEKS) return null;
   // longest break: leave and holidays joined by weekends
   let start = null;
   let hasDayOff = false;
@@ -883,7 +884,7 @@ const CSS = `
   .ts-foot > div { display: flex; flex-wrap: wrap; gap: 10px; }
   .ts-foot p { font-size: 13px; color: var(--muted); }
 
-  .ts-toast { position: fixed; z-index: 20; top: 78px; right: 24px; max-width: min(420px, calc(100vw - 32px)); display: flex; align-items: flex-start; gap: 10px;
+  .ts-toast { position: fixed; z-index: 20; bottom: 24px; right: 24px; max-width: min(420px, calc(100vw - 32px)); display: flex; align-items: flex-start; gap: 10px;
     padding: 12px 10px 12px 16px; border-radius: 8px; background: #17452a; color: #fff; box-shadow: 0 10px 30px rgb(23 33 46 / 0.25); overflow-wrap: anywhere; }
   .ts-toast.error { background: #8f1d14; }
   .ts-toast p { flex: 1; padding-top: 2px; }
@@ -923,7 +924,7 @@ const CSS = `
     .ts-stats > div:nth-child(-n + 2) { grid-column: span 3; border-bottom: 1px solid var(--line); }
     .ts-stats > div:nth-child(3) { border-left: 0; }
     .ts-table { min-width: 560px; }
-    .ts-toast { top: 64px; right: 12px; left: 12px; max-width: none; }
+    .ts-toast { bottom: 84px; right: 12px; left: 12px; max-width: none; }
   }
   @media (prefers-reduced-motion: reduce) { .ts-story, .ts-story * { transition: none !important; animation: none !important; } .ts * { transition: none !important; animation: none !important; } }
 `;
@@ -953,7 +954,7 @@ function YearReview({ data, name, onClose }) {
     <>
       <p className="ts-story-small">{name || 'Your year'}</p>
       <p className="ts-story-huge">{data.year}</p>
-      <p className="ts-story-text">Here is your year at work, from the {data.weeks === 1 ? 'one week' : `${data.weeks} weeks`} saved in this browser.</p>
+      <p className="ts-story-text">Here is your year at work, from the {data.weeks} weeks saved in this browser.</p>
     </>,
     <>
       <p className="ts-story-small">You worked</p>
