@@ -10,6 +10,7 @@ const PDFJS_URL = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build'
 // -------- browser storage keys --------
 const PROFILE_KEY = 'ts_profile_v1';
 const WEEKS_KEY = 'ts_weeks_v1'; // { "<monday>": { week_begin, week_end, days, exported } }
+const NOTIFY_KEY = 'ts_notify_v1'; // { on, time: '16:00', last: '<Friday already reminded>' }
 const THEME_KEY = 'ts_theme_v1'; // { theme: 'light' | 'dark' }
 const TOUR_KEY = 'ts_tour_v1'; // { seen: true } once played or closed
 const WISH_KEY = 'ts_wish_v1'; // { closed: wish the user closed, played: day the animation last ran }
@@ -518,6 +519,54 @@ async function exportErrorText(e) {
   return e.message;
 }
 
+// -------- Friday reminder --------
+// Weekly calendar event, from the next Friday that is not a holiday. Times have no
+// zone, so the reminder follows the employee's own clock.
+const REMINDER_TITLE = 'Submit your timesheet';
+function reminderTimes(time, holidays) {
+  const now = new Date();
+  const [h, m] = (/^\d\d:\d\d/.test(time) ? time : '16:00').split(':').map(Number);
+  let day = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m);
+  while (day.getDay() !== 5 || day <= now || holidays[dateToYMD(day)] !== undefined) {
+    day = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1, h, m);
+  }
+  const stamp = (d) => `${dateToYMD(d).replace(/-/g, '')}T${pad(d.getHours())}${pad(d.getMinutes())}00`;
+  return { first: day, start: stamp(day), end: stamp(new Date(day.getTime() + 15 * 60000)) };
+}
+function googleReminderUrl({ start, end }, link) {
+  return `https://calendar.google.com/calendar/render?${new URLSearchParams({
+    action: 'TEMPLATE', text: REMINDER_TITLE, dates: `${start}/${end}`, recur: 'RRULE:FREQ=WEEKLY;BYDAY=FR', details: link,
+  })}`;
+}
+function reminderFile({ start, end }, link) {
+  return [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Timesheet//Reminder//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+    'BEGIN:VEVENT', 'UID:friday-timesheet-reminder@timesheet', `DTSTAMP:${new Date().toISOString().replace(/[-:]|\.\d+/g, '')}`,
+    `DTSTART:${start}`, `DTEND:${end}`, 'RRULE:FREQ=WEEKLY;BYDAY=FR', `SUMMARY:${REMINDER_TITLE}`, `DESCRIPTION:${link}`, `URL:${link}`, 'TRANSP:TRANSPARENT',
+    'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${REMINDER_TITLE}`, 'TRIGGER:PT0M', 'END:VALARM',
+    'END:VEVENT', 'END:VCALENDAR', '',
+  ].join('\r\n');
+}
+
+// Browser notification: a web page can show one only while it is open in a tab.
+// Phone browsers do not allow it from a page, so the option is not offered there.
+const canNotify = () => 'Notification' in window && !/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+function showNotification(title, body) {
+  const n = new Notification(title, { body, icon: '/icon.png', tag: 'timesheet-reminder' });
+  n.onclick = () => { window.focus(); n.close(); };
+}
+function checkReminder(holidays) {
+  const { on, time, last } = readStore(NOTIFY_KEY);
+  const now = new Date();
+  const today = dateToYMD(now);
+  if (!on || storagePaused || now.getDay() !== 5 || last === today || holidays[today] !== undefined) return;
+  if (`${pad(now.getHours())}:${pad(now.getMinutes())}` < time) return;
+  if (!canNotify() || Notification.permission !== 'granted') return;
+  if (readStore(WEEKS_KEY)[dateToYMD(mondayOf(now))]?.exported) return;
+  writeStore(NOTIFY_KEY, { on, time, last: today });
+  showNotification(REMINDER_TITLE, "This week's timesheet is not exported yet.");
+}
+
 // -------- holiday PDF reader --------
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
@@ -783,6 +832,16 @@ const CSS = `
   .ts-hours span { position: absolute; right: 12px; top: 0; line-height: 40px; color: var(--muted); pointer-events: none; }
   .ts-total { display: flex; justify-content: flex-end; gap: 32px; padding-top: 16px; border-top: 1px solid var(--line-strong); }
   .ts-total div { text-align: right; }
+  .ts-remind { display: inline-flex; align-items: center; gap: 7px; margin-right: auto; }
+  .ts .ts-remind-text { margin-top: 6px; color: var(--muted); }
+  .ts-remind-h { margin-bottom: 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
+  .ts-check { display: flex; gap: 11px; cursor: pointer; }
+  .ts-check input { flex: none; width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--accent); cursor: pointer; }
+  .ts-check span { font-size: 13px; color: var(--muted); }
+  .ts-check b { display: block; font-size: 15px; font-weight: 600; color: var(--ink); }
+  .ts .ts-check-note:not(:empty) { margin-top: 8px; font-size: 13px; color: var(--bad); }
+  .ts-remind-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .ts-remind-pick .ts-btn { display: grid; place-items: center; text-decoration: none; text-align: center; }
   .ts-total span { display: block; font-size: 13px; color: var(--muted); }
   .ts-total strong { font-size: 20px; font-variant-numeric: tabular-nums; }
 
@@ -979,7 +1038,8 @@ const CSS = `
     .ts-hours span { line-height: 42px; }
     .ts-day { grid-template-columns: minmax(0, 1fr) 92px; gap: 8px 12px; padding: 12px 0; }
     .ts-day .ts-seg { grid-column: 1 / -1; grid-row: 2; }
-    .ts-total { justify-content: space-between; gap: 12px; }
+    .ts-total { justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .ts-remind { order: 1; width: 100%; min-height: 40px; }
     .ts-total div { text-align: left; }
     .ts-stats { grid-template-columns: repeat(6, 1fr); }
     .ts-stats > div { grid-column: span 2; padding: 12px; }
@@ -1192,6 +1252,10 @@ export default function Timesheet() {
   const [leaveForm, setLeaveForm] = useState(null); // values while the leave window is open
   const [addLeave, setAddLeave] = useState('');
   const leaveDialog = useRef(null);
+  const remindDialog = useRef(null);
+  const [notifyOn, setNotifyOn] = useState(false);
+  const [notifyNote, setNotifyNote] = useState('');
+  const [remindAt, setRemindAt] = useState(null); // time in the open reminder dialog
   const [planDays, setPlanDays] = useState(4); // leave days to use in the planner
   const [morePlans, setMorePlans] = useState(false);
   const [showReview, setShowReview] = useState(false);
@@ -1535,6 +1599,43 @@ export default function Timesheet() {
     setLeave(next);
     return true;
   };
+  useEffect(() => {
+    if (!hydrated) return undefined;
+    const check = () => checkReminder(holidays);
+    check();
+    const timer = setInterval(check, 30000);
+    document.addEventListener('visibilitychange', check);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', check); };
+  }, [hydrated, holidays]);
+  const openReminder = () => {
+    const saved = readStore(NOTIFY_KEY);
+    setNotifyOn(Boolean(saved.on) && canNotify() && Notification.permission === 'granted');
+    setNotifyNote('');
+    setRemindAt(saved.time || '16:00');
+    remindDialog.current?.showModal();
+  };
+  const changeRemindAt = (time) => {
+    setRemindAt(time);
+    if (notifyOn) writeStore(NOTIFY_KEY, { on: true, time });
+  };
+  const toggleNotify = async (on) => {
+    setNotifyNote('');
+    if (on && (await Notification.requestPermission()) !== 'granted') {
+      setNotifyNote("Notifications are blocked. Allow them for this site in your browser's settings, then try again.");
+      return;
+    }
+    if (!writeStore(NOTIFY_KEY, { on, time: remindAt })) {
+      setNotifyNote('This browser could not save the reminder.');
+      return;
+    }
+    setNotifyOn(on);
+    if (on) showNotification('Friday reminder is on', 'You will see it here if your timesheet is not exported.');
+  };
+  const downloadReminder = () => {
+    downloadBlob(new Blob([reminderFile(reminder, window.location.origin)], { type: 'text/calendar;charset=utf-8' }), 'Friday_timesheet_reminder.ics');
+    remindDialog.current?.close();
+    setMessage({ kind: 'ok', text: 'Open the downloaded file to add the reminder to your calendar.' });
+  };
   const openLeaveForm = (year, bal) => {
     setLeaveForm({ year, carry: fmtHours(bal?.carry ?? 0), added: fmtHours(bal?.added ?? 0), usedBefore: fmtHours(bal?.usedBefore ?? 0) });
     leaveDialog.current?.showModal();
@@ -1639,11 +1740,13 @@ export default function Timesheet() {
   // Leave count includes the open week as it is on screen, so it changes as soon as Leave is clicked
   const leaveYear = holidayMonth.slice(0, 4);
   const balance = leaveBalance(leave, { ...weeks, [weekBegin]: { days } }, leaveYear);
+  const reminder = remindAt !== null && reminderTimes(remindAt, holidays);
   const allHolidays = Object.entries(holidays).sort(([a], [b]) => a.localeCompare(b));
   const holidayList = showAllHolidays ? allHolidays : allHolidays.filter(([date]) => date.startsWith(holidayMonth));
 
   return (
     <div className="ts">
+      <title>Timesheet</title>
       {styles}
       {playing && <canvas ref={fxCanvas} className="ts-fx" aria-hidden="true" data-testid="fx" />}
       {touring && <Tour steps={tourSteps} onEnd={endTour} />}
@@ -1805,6 +1908,10 @@ export default function Timesheet() {
               ))}
             </div>
             <div className="ts-total" data-testid="week-total" data-tour="week">
+              <button type="button" className="ts-link ts-remind" onClick={openReminder}>
+                <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9zM10 20.5h4" /></svg>
+                Friday reminder
+              </button>
               <div><span>Total</span> <strong>{fmtHours(total)}</strong></div>
               <div><span>Regular</span> <strong>{fmtHours(Math.min(total, 40))}</strong></div>
               <div><span>Overtime</span> <strong>{fmtHours(Math.max(total - 40, 0))}</strong></div>
@@ -2027,6 +2134,39 @@ export default function Timesheet() {
               <button type="button" className="ts-btn" onClick={() => leaveDialog.current?.close()}>Cancel</button>
               <button type="submit" className="ts-btn primary">Save leave</button>
             </footer>
+          </form>
+        )}
+      </dialog>
+
+      <dialog ref={remindDialog} className="ts-dialog" aria-labelledby="remind-title" onClose={() => setRemindAt(null)}>
+        {reminder && (
+          <form onSubmit={(e) => e.preventDefault()}>
+            <div>
+              <h2 id="remind-title">Friday reminder</h2>
+              <p className="ts-remind-text">Get reminded every Friday to submit your timesheet.</p>
+            </div>
+            <div className="ts-field">
+              <label htmlFor="remind_time">Remind me at</label>
+              <input id="remind_time" className="ts-input" type="time" value={remindAt} onChange={(e) => changeRemindAt(e.target.value || '16:00')} />
+              <p>First calendar reminder: {reminder.first.toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' }).replace(',', '')}</p>
+            </div>
+            {canNotify() && (
+              <div>
+                <label className="ts-check">
+                  <input type="checkbox" checked={notifyOn} onChange={(e) => toggleNotify(e.target.checked)} />
+                  <span><b>Notify me in this browser</b>Only while the timesheet is open in a tab, and only if the week is not exported.</span>
+                </label>
+                <p className="ts-check-note" role="alert">{notifyNote}</p>
+              </div>
+            )}
+            <div>
+              <h3 className="ts-remind-h">Add to my calendar</h3>
+              <div className="ts-remind-pick">
+              <a className="ts-btn primary" href={googleReminderUrl(reminder, window.location.origin)} target="_blank" rel="noopener noreferrer" onClick={() => remindDialog.current?.close()}>Google Calendar</a>
+              <button type="button" className="ts-btn" onClick={downloadReminder}>Outlook or Apple</button>
+              </div>
+            </div>
+            <footer><button type="button" className="ts-link" onClick={() => remindDialog.current?.close()}>Close</button></footer>
           </form>
         )}
       </dialog>
